@@ -11,8 +11,7 @@ from concert.experiments.base import Experiment, Acquisition, local, remote
 from concert.base import Parameter, Quantity, Parameterizable, \
     AccessorNotImplementedError
 from concert.base import check
-
-from concert.experiments.base import _runnable_state
+from concert.runnable import _runnable_state
 
 
 async def frames(num_frames, camera, callback=None):
