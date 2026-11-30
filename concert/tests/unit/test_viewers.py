@@ -2,13 +2,15 @@ import asyncio
 import multiprocessing as mp
 import os
 from queue import Empty, Queue
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
 
 from concert.ext.viewers import PyQtGraphViewer, _PyQtGraphUpdater
 from concert.tests import TestCase
+from concert.quantities import q
+from concert.base import QuantityValue, WriteAccessError, UnitError
 
 
 class TestViewerCommands(TestCase):
@@ -17,7 +19,7 @@ class TestViewerCommands(TestCase):
 
     async def asyncTearDown(self):
         for queue in (self.viewer._queue, self.viewer._mouse_queue,
-                      self.viewer._mouse_motion_queue):
+                      self.viewer._mouse_motion_queue, self.viewer._z_reply_queue):
             queue.close()
 
     async def test_overlay_commands_and_restart_state(self):
@@ -73,6 +75,109 @@ class TestViewerCommands(TestCase):
             self.assertEqual(received, event)
             break
 
+    async def test_z_getters_and_correlated_replies(self):
+        self.assertEqual(await self.viewer.get_z_position(), (None, None))
+        self.assertIsNone(await self.viewer.get_z_index())
+        self.assertIsNone(await self.viewer.get_z_value())
+        self.viewer._proc = Mock()
+        self.viewer._proc.is_alive.return_value = True
+        self.viewer._z_reply_queue.put(('stale-request', (-1, -1)))
+
+        async def respond():
+            for position in ((3, 16.), (4, 18.), (5, 20.)):
+                while True:
+                    try:
+                        command, request_id = self.viewer._queue.get_nowait()
+                        break
+                    except Empty:
+                        await asyncio.sleep(0.01)
+                self.assertEqual(command, 'get-z-position')
+                self.viewer._z_reply_queue.put((request_id, position))
+
+        responder = asyncio.create_task(respond())
+        try:
+            self.assertEqual(await self.viewer.get_z_position(), (3, 16.))
+            self.assertEqual(await self.viewer.get_z_index(), 4)
+            self.assertEqual(await self.viewer.get_z_value(), 20.)
+            await responder
+        finally:
+            responder.cancel()
+
+    async def test_z_query_timeout_cancellation_and_concurrency(self):
+        self.viewer._proc = Mock()
+        self.viewer._proc.is_alive.return_value = True
+        with self.assertRaises(TimeoutError):
+            await self.viewer.get_z_position(timeout=0.02)
+        old_command, old_id = self.viewer._queue.get(timeout=1)
+        self.assertEqual(old_command, 'get-z-position')
+        task = self.viewer.get_z_position()
+        await asyncio.sleep(0.02)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.viewer._queue.get(timeout=1)
+        self.viewer._z_reply_queue.put((old_id, (-1, -1)))
+
+        async def respond():
+            for index in (1, 2):
+                while True:
+                    try:
+                        _command, request_id = self.viewer._queue.get_nowait()
+                        break
+                    except Empty:
+                        await asyncio.sleep(0.01)
+                self.viewer._z_reply_queue.put((request_id, (index, index * 10)))
+
+        responder = asyncio.create_task(respond())
+        try:
+            positions = await asyncio.gather(self.viewer.get_z_position(),
+                                             self.viewer.get_z_position())
+            self.assertEqual(positions, [(1, 10), (2, 20)])
+            await responder
+        finally:
+            responder.cancel()
+
+    async def test_concert_parameters_and_quantity_units(self):
+        viewer = self.viewer
+        names = {param.name for param in viewer}
+        self.assertTrue({'z_index', 'z_value', 'z_position', 'z_region', 'mouse_event_types',
+                         'mouse_move_interval', 'playback_rate', 'query_timeout',
+                         'overlay_color', 'overlay_width', 'text_font_size'} <= names)
+        self.assertIsInstance(viewer['mouse_move_interval'], QuantityValue)
+        await viewer.set_mouse_move_interval(25 * q.ms)
+        self.assertEqual(await viewer.get_mouse_move_interval(), 0.025 * q.s)
+        await viewer.set_mouse_event_types(('click', 'drag'))
+        self.assertEqual(await viewer.get_mouse_event_types(), ('click', 'drag'))
+        await viewer.set_query_timeout(500 * q.ms)
+        self.assertEqual(await viewer.get_query_timeout(), 0.5 * q.s)
+        await viewer.set_playback_rate(10 * q.Hz)
+        self.assertEqual(await viewer.get_playback_rate(), 10 * q.Hz)
+        await viewer.play()
+        self.assertEqual(await viewer.get_playback_rate(), 10 * q.Hz)
+        await viewer.set_overlay_color('yellow')
+        await viewer.set_overlay_width(3 * q.px)
+        await viewer.set_text_font_size(16)
+        line = viewer.draw_line((1, 2) * q.px, (3 * q.px, 4 * q.px))
+        self.assertEqual(viewer._overlays[line]['width'], 3)
+        self.assertEqual(viewer._overlays[line]['color'], 'yellow')
+        text = viewer.draw_text('label', (2, 3) * q.px)
+        self.assertEqual(viewer._overlays[text]['geometry'][2], 16)
+        await viewer.set_z_region((1 * q.mm, 0.01 * q.m, 500 * q.um))
+        self.assertEqual(await viewer.get_z_region(), (1 * q.mm, 10 * q.mm, 0.5 * q.mm))
+        self.assertEqual(viewer._make_updater().z_region, await viewer.get_z_region())
+        self.assertEqual(await viewer['z_position'].get(), (None, None))
+        for name in ('z_value', 'z_position'):
+            with self.assertRaises(WriteAccessError):
+                await viewer[name].set(1)
+        with self.assertRaises(UnitError):
+            await viewer.set_mouse_move_interval(1 * q.mm)
+        with self.assertRaises(ValueError):
+            await viewer.set_z_index(-1)
+        with self.assertRaises(ValueError):
+            await viewer.set_z_region((0, 10, 0))
+        with self.assertRaises(ValueError):
+            await viewer.set_z_region((0 * q.mm, 10, 1))
+
 
 @pytest.fixture
 def updater(monkeypatch):
@@ -127,6 +232,32 @@ def test_overlay_lifecycle(updater):
     assert not updater._overlay_items
     assert not updater._overlay_specs
     assert updater.view.image is not None
+
+
+def test_z_position_tracks_timeline_and_region(updater):
+    updater.z_reply_queue = Queue(maxsize=1)
+    assert updater._z_position() == (None, None)
+    updater.proces_image(np.zeros((4, 10, 10)))
+    updater.set_z_index(2)
+    assert updater._z_position() == (2, None)
+    updater.set_z_region((10., 18., 2.))
+    updater.get_z_position('request')
+    assert updater.z_reply_queue.get_nowait() == ('request', (2, 14.))
+    # Changing the actual timeline, not the parent setter, must change the query result.
+    updater.view.timeLine.setValue(3)
+    assert updater._z_position() == (3, 16.)
+    updater.set_z_region((20., 12., -2.))
+    assert updater._z_position() == (3, 14.)
+    updater.set_z_region((10 * q.mm, 18 * q.mm, 2 * q.mm))
+    assert updater._z_position() == (3, 16 * q.mm)
+    updater.set_z_region(None)
+    assert updater._z_position() == (3, None)
+    updater.get_z_position('first')
+    updater.get_z_position('full')  # Never block if a cancelled consumer left the queue full.
+    updater.proces_image(np.zeros((10, 10)))
+    assert updater._z_position() == (None, None)
+    backend = _PyQtGraphUpdater(Queue())
+    assert backend._z_position() == (None, None)
 
 
 def test_overlays_queued_before_image(updater):
@@ -223,7 +354,7 @@ def test_real_mouse_click_through_scene(updater):
     assert events[-1]['y'] == pytest.approx(5, abs=0.1)
 
 
-def _spawn_mouse_sender(queue, motion_queue):
+def _spawn_mouse_sender(queue, motion_queue, z_queue):
     # Exercise actual Qt objects and coordinate conversion inside a spawned GUI process.
     os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     import pyqtgraph as pg
@@ -232,10 +363,12 @@ def _spawn_mouse_sender(queue, motion_queue):
     app = pg.mkQApp()
     pg.setConfigOptions(imageAxisOrder='row-major')
     backend = _PyQtGraphUpdater(Queue(), mouse_queue=queue, mouse_motion_queue=motion_queue,
-                               mouse_event_types=('click',))
+                               mouse_event_types=('click',), z_reply_queue=z_queue)
     backend.draw_overlay(('line', overlay_spec('line', ((0, 0), (2, 3)))))
     backend.proces_image(np.zeros((3, 10, 10)))
     backend.set_z_index(1)
+    backend.set_z_region((10 * q.mm, 16 * q.mm, 2 * q.mm))
+    backend.get_z_position('spawn-request')
     assert 'line' in backend._overlay_items
     position = backend.view.imageItem.mapToScene(QtCore.QPointF(2, 3))
     backend._send_mouse_event('click', position, QtCore.Qt.MouseButton.LeftButton,
@@ -252,8 +385,8 @@ def _spawn_mouse_sender(queue, motion_queue):
 def test_spawn_return_channel():
     pytest.importorskip('pyqtgraph')
     ctx = mp.get_context('spawn')
-    queue, motion_queue = ctx.Queue(), ctx.Queue(maxsize=1)
-    process = ctx.Process(target=_spawn_mouse_sender, args=(queue, motion_queue))
+    queue, motion_queue, z_queue = ctx.Queue(), ctx.Queue(maxsize=1), ctx.Queue()
+    process = ctx.Process(target=_spawn_mouse_sender, args=(queue, motion_queue, z_queue))
     try:
         process.start()
         event = queue.get(timeout=10)
@@ -261,6 +394,7 @@ def test_spawn_return_channel():
         assert event['x'] == pytest.approx(2.)
         assert event['y'] == pytest.approx(3.)
         assert event['z'] == 1
+        assert z_queue.get(timeout=10) == ('spawn-request', (1, 12 * q.mm))
         process.join(timeout=10)
         assert process.exitcode == 0
     finally:
@@ -269,3 +403,4 @@ def test_spawn_return_channel():
             process.join(timeout=5)
         queue.close()
         motion_queue.close()
+        z_queue.close()

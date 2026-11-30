@@ -14,7 +14,7 @@ from typing import Callable, Optional, Tuple
 
 from concert.experiments.addons.base import OnlineReconstruction
 
-from concert.base import Parameterizable, Parameter
+from concert.base import Parameterizable, Parameter, Quantity
 from concert.coroutines.base import background, run_in_executor
 from concert.quantities import q
 
@@ -357,16 +357,37 @@ class PyQtGraphViewer(ImageViewerBase):
 
     _MOUSE_EVENTS = frozenset(('move', 'drag', 'press', 'release', 'click', 'double-click'))
 
+    z_index = Parameter(help='Current volume slice index (None for 2D or a stopped viewer)')
+    z_value = Parameter(help='Read-only current scan value, with the units of z_region')
+    z_position = Parameter(help='Read-only atomic (slice index, scan value) snapshot')
+    z_region = Parameter(help='Scan (start, stop, step), optionally with common units, or None')
+    mouse_event_types = Parameter(help='Tuple of mouse event types forwarded to the session')
+    mouse_move_interval = Quantity(q.s, help='Minimum interval between forwarded motion events')
+    playback_rate = Quantity(q.Hz, help='Session-configured slice playback rate; zero stops playback')
+    query_timeout = Quantity(q.s, help='Timeout for reading current state from the GUI')
+    overlay_color = Parameter(help='Default overlay color: name, hex string, or RGB/RGBA bytes')
+    overlay_width = Quantity(q.px, help='Default overlay pen width in screen pixels')
+    text_font_size = Parameter(help='Default overlay text font size in typographic points')
+
     async def __ainit__(self, **kwargs):
         await super().__ainit__(**kwargs)
         self._overlays = {}
         self._mouse_event_types = ()
         self._mouse_move_interval = 0.05
+        self._z_region = None
+        self._playback_rate = 20 * q.Hz
+        self._query_timeout = 5 * q.s
+        self._overlay_color = 'red'
+        self._overlay_width = 1 * q.px
+        self._text_font_size = 12
         # Separate motion traffic so it cannot fill the queue used for clicks and buttons.
         self._mouse_queue = _MP_CTX.Queue(maxsize=128)
         self._mouse_motion_queue = _MP_CTX.Queue(maxsize=1)
         self._mouse_queue.cancel_join_thread()
         self._mouse_motion_queue.cancel_join_thread()
+        self._z_reply_queue = _MP_CTX.Queue(maxsize=128)
+        self._z_reply_queue.cancel_join_thread()
+        self._z_query_lock = asyncio.Lock()
 
     def _make_updater(self):
         return _PyQtGraphUpdater(self._queue, limits=self._limits, title=self._title,
@@ -375,13 +396,69 @@ class PyQtGraphViewer(ImageViewerBase):
                                  mouse_motion_queue=self._mouse_motion_queue,
                                  mouse_event_types=self._mouse_event_types,
                                  mouse_move_interval=self._mouse_move_interval,
-                                 overlays=self._overlays.copy())
+                                 overlays=self._overlays.copy(),
+                                 z_reply_queue=self._z_reply_queue, z_region=self._z_region)
 
     @staticmethod
-    def _point(value):
+    def _magnitude(value, unit):
+        """Accept plain magnitudes for method arguments, but keep Qt wire data unit-free."""
+        return value.to(unit).magnitude if isinstance(value, q.Quantity) else value
+
+    @classmethod
+    def _seconds(cls, value):
+        value = float(cls._magnitude(value, q.s))
+        if not np.isfinite(value) or value < 0:
+            raise ValueError('Time must be a nonnegative finite number')
+        return value
+
+    async def _get_mouse_event_types(self):
+        return self._mouse_event_types
+
+    async def _set_mouse_event_types(self, events):
+        self.set_mouse_events(events, move_interval=self._mouse_move_interval)
+
+    async def _get_mouse_move_interval(self):
+        return self._mouse_move_interval * q.s
+
+    async def _set_mouse_move_interval(self, interval):
+        self.set_mouse_events(self._mouse_event_types, move_interval=interval)
+
+    async def _get_query_timeout(self):
+        return self._query_timeout
+
+    async def _set_query_timeout(self, timeout):
+        self._query_timeout = self._seconds(timeout) * q.s
+
+    async def _get_overlay_color(self):
+        return self._overlay_color
+
+    async def _set_overlay_color(self, color):
+        self._overlay_color = self._color(color)
+
+    async def _get_overlay_width(self):
+        return self._overlay_width
+
+    async def _set_overlay_width(self, width):
+        width = float(self._magnitude(width, q.px))
+        if not np.isfinite(width) or width <= 0:
+            raise ValueError('Width must be a positive finite number')
+        self._overlay_width = width * q.px
+
+    async def _get_text_font_size(self):
+        return self._text_font_size
+
+    async def _set_text_font_size(self, size):
+        size = float(size)
+        if not np.isfinite(size) or size <= 0:
+            raise ValueError('Font size must be a positive finite number')
+        self._text_font_size = size
+
+    @classmethod
+    def _point(cls, value, unit=q.px):
         try:
+            value = cls._magnitude(value, unit)
             x, y = value
-            point = (float(x), float(y))
+            point = (float(cls._magnitude(x, unit)), float(cls._magnitude(y, unit)))
         except (TypeError, ValueError) as exc:
             raise ValueError('Coordinates must be a pair of finite numbers') from exc
         if not all(np.isfinite(point)):
@@ -398,10 +475,10 @@ class PyQtGraphViewer(ImageViewerBase):
                 return tuple(value)
         raise ValueError('Color must be a name, hex string, or RGB/RGBA tuple of bytes')
 
-    def _draw_overlay(self, kind, geometry, *, color, width=1, fill=None, item_id=None):
-        color = self._color(color)
+    def _draw_overlay(self, kind, geometry, *, color, width=None, fill=None, item_id=None):
+        color = self._color(self._overlay_color if color is None else color)
         fill = None if fill is None else self._color(fill)
-        width = float(width)
+        width = float(self._magnitude(self._overlay_width if width is None else width, q.px))
         if not np.isfinite(width) or width <= 0:
             raise ValueError('Width must be a positive finite number')
         if item_id is None:
@@ -413,16 +490,16 @@ class PyQtGraphViewer(ImageViewerBase):
         self._queue.put(('draw-overlay', (item_id, spec)))
         return item_id
 
-    def draw_line(self, start, end, *, color='red', width=1, item_id=None):
+    def draw_line(self, start, end, *, color=None, width=None, item_id=None):
         """Draw a line from *start* to *end*, each an ``(x, y)`` pair, and return its ID."""
         return self._draw_overlay('line', (self._point(start), self._point(end)),
                                   color=color, width=width, item_id=item_id)
 
-    def draw_rectangle(self, position, size, *, color='red', width=1, fill=None, item_id=None):
+    def draw_rectangle(self, position, size, *, color=None, width=None, fill=None, item_id=None):
         """Draw a rectangle at *position* with ``(width, height)`` *size* and return its ID."""
         return self._draw_shape('rectangle', position, size, color, width, fill, item_id)
 
-    def draw_ellipse(self, position, size, *, color='red', width=1, fill=None, item_id=None):
+    def draw_ellipse(self, position, size, *, color=None, width=None, fill=None, item_id=None):
         """Draw an ellipse inside the rectangle given by *position* and *size*."""
         return self._draw_shape('ellipse', position, size, color, width, fill, item_id)
 
@@ -433,7 +510,7 @@ class PyQtGraphViewer(ImageViewerBase):
         return self._draw_overlay(kind, (position, size), color=color, width=width,
                                   fill=fill, item_id=item_id)
 
-    def draw_text(self, text, position, *, color='red', font_size=12, anchor=(0, 0), item_id=None):
+    def draw_text(self, text, position, *, color=None, font_size=None, anchor=(0, 0), item_id=None):
         """Draw plain *text* at *position* and return its ID. Font size is in points.
 
         *anchor* specifies which fraction of the text box is placed at *position*; ``(0, 0)``
@@ -441,11 +518,12 @@ class PyQtGraphViewer(ImageViewerBase):
         """
         if not isinstance(text, str):
             raise ValueError('Text must be a string')
-        font_size = float(font_size)
+        font_size = float(self._text_font_size if font_size is None else font_size)
         if not np.isfinite(font_size) or font_size <= 0:
             raise ValueError('Font size must be a positive finite number')
         return self._draw_overlay('text', (text, self._point(position), font_size,
-                                          self._point(anchor)), color=color, item_id=item_id)
+                                          self._point(anchor, q.dimensionless)), color=color,
+                                  item_id=item_id)
 
     def remove_overlay(self, item_id):
         """Remove an overlay by ID. Removing an unknown ID is harmless."""
@@ -470,9 +548,7 @@ class PyQtGraphViewer(ImageViewerBase):
         events = tuple(events)
         if any(event not in self._MOUSE_EVENTS for event in events):
             raise ValueError(f'Mouse event types must be from {sorted(self._MOUSE_EVENTS)}')
-        move_interval = float(move_interval)
-        if not np.isfinite(move_interval) or move_interval < 0:
-            raise ValueError('Move interval must be a nonnegative finite number')
+        move_interval = self._seconds(move_interval)
         self._mouse_event_types = events
         self._mouse_move_interval = move_interval
         self._queue.put(('mouse-events', (events, move_interval)))
@@ -488,8 +564,8 @@ class PyQtGraphViewer(ImageViewerBase):
         Only one consumer should read events. Raise TimeoutError if *timeout* seconds elapse.
         Cancellation leaves unread events in the queues.
         """
-        if timeout is not None and (not np.isfinite(timeout) or timeout < 0):
-            raise ValueError('Timeout must be a nonnegative finite number or None')
+        if timeout is not None:
+            timeout = self._seconds(timeout)
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
             for queue in (self._mouse_queue, self._mouse_motion_queue):
@@ -512,20 +588,126 @@ class PyQtGraphViewer(ImageViewerBase):
         region = await reco.get_region()
         await self.set_title(await reco.get_z_parameter())
         await self.show(volume)
-        self.set_z_region(region)
+        await self.set_z_region(region)
 
     @background
-    async def play(self, fps=20):
+    async def play(self, fps=None):
+        """Start at slice zero using playback_rate (initially 20 Hz), or override with *fps*."""
         await self.set_z_index(0)
-        self._queue.put(('play', fps))
+        rate = self._playback_rate if fps is None else self._magnitude(fps, q.Hz) * q.Hz
+        await self.set_playback_rate(rate)
+
+    async def _get_playback_rate(self):
+        # This is the session-configured rate, not the GUI's keyboard-controlled play state.
+        return self._playback_rate
+
+    async def _set_playback_rate(self, rate):
+        rate = float(self._magnitude(rate, q.Hz))
+        if not np.isfinite(rate):
+            raise ValueError('Playback rate must be finite')
+        self._playback_rate = rate * q.Hz
+        self._queue.put(('play', rate))
 
     @background
     async def set_z_index(self, index):
         """Set the z index for the displayed image."""
+        await self['z_index'].set(index)
+
+    async def _set_z_index(self, index):
+        if isinstance(index, bool) or not isinstance(index, (int, np.integer)) or index < 0:
+            raise ValueError('Index must be a nonnegative integer')
+        index = int(index)
         self._queue.put(('z-index', index))
 
-    def set_z_region(self, region):
+    @background
+    async def get_z_position(self, timeout=None):
+        """Return an atomic ``(index, value)`` snapshot from the GUI process.
+
+        The index reflects timeline navigation and playback. The value is
+        ``region[0] + index * region[2]`` from :meth:`set_z_region`, or None if no region
+        is set. Both are None before an image is displayed or for a 2D image.
+        This does not start a stopped viewer. Raise TimeoutError if the running GUI does
+        not respond within *timeout* seconds (including time waiting for other queries).
+        *timeout* accepts seconds or a time quantity; None uses the query_timeout parameter.
+        """
+        return await self._query_z_position(timeout)
+
+    async def _get_z_position(self):
+        return await self._query_z_position()
+
+    async def _query_z_position(self, timeout=None):
+        timeout = self._seconds(self._query_timeout if timeout is None else timeout)
+        if self._proc is None or not self._proc.is_alive():
+            return None, None
+        request_id = uuid4().hex
+
+        async def query():
+            async with self._z_query_lock:
+                # Discard responses left over from cancelled/timed-out requests.
+                while True:
+                    try:
+                        self._z_reply_queue.get_nowait()
+                    except Empty:
+                        break
+                self._queue.put(('get-z-position', request_id))
+                while True:
+                    try:
+                        reply_id, position = self._z_reply_queue.get_nowait()
+                    except Empty:
+                        await asyncio.sleep(0.01)
+                    else:
+                        if reply_id == request_id:
+                            return position
+
+        return await asyncio.wait_for(query(), timeout=timeout)
+
+    @background
+    async def get_z_index(self, timeout=None):
+        """Read the current slice index from the GUI; None for 2D or a stopped viewer."""
+        index, _value = await self.get_z_position(timeout=timeout)
+        return index
+
+    async def _get_z_index(self):
+        index, _value = await self._query_z_position()
+        return index
+
+    @background
+    async def get_z_value(self, timeout=None):
+        """Read the current region-mapped value; None when no slice or region is available."""
+        _index, value = await self.get_z_position(timeout=timeout)
+        return value
+
+    async def _get_z_value(self):
+        _index, value = await self._query_z_position()
+        return value
+
+    @background
+    async def set_z_region(self, region):
         """Set the z region for the displayed image."""
+        await self['z_region'].set(region)
+
+    async def _get_z_region(self):
+        return self._z_region
+
+    async def _set_z_region(self, region):
+        if region is not None:
+            try:
+                region = tuple(region)
+            except TypeError as exc:
+                raise ValueError('Region must contain (start, stop, step) or be None') from exc
+            if len(region) != 3:
+                raise ValueError('Region must contain (start, stop, step) or be None')
+            unit = next((value.units for value in region if isinstance(value, q.Quantity)), None)
+            if unit is not None:
+                if not all(isinstance(value, q.Quantity) for value in region):
+                    raise ValueError('All region values must have units, or all must be plain numbers')
+                region = tuple(value.to(unit) for value in region)
+            magnitudes = tuple(float(value.magnitude if unit is not None else value)
+                               for value in region)
+            if not all(np.isfinite(magnitudes)) or magnitudes[2] == 0:
+                raise ValueError('Region values must be finite and step must be nonzero')
+            region = tuple(value * unit for value in magnitudes) if unit is not None else magnitudes
+        self._z_region = region
         self._queue.put(('z-region', region))
 
     async def _set_colormap(self, colormap):
@@ -635,7 +817,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
     def __init__(self, queue: mp.Queue, limits: str = 'stream', title: str = "",
                  show_refresh_rate: bool = False, force: bool = False, *, mouse_queue=None,
                  mouse_motion_queue=None, mouse_event_types=(), mouse_move_interval=0.05,
-                 overlays=None):
+                 overlays=None, z_reply_queue=None, z_region=None):
         super().__init__()
         self.queue = queue
         self.title = title
@@ -647,7 +829,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         self.view = None
         self.last_text_time = time.perf_counter()
         self.last_time = time.perf_counter()
-        self.z_region = None
+        self.z_region = z_region
         self.mouse_queue = mouse_queue
         self.mouse_motion_queue = mouse_motion_queue
         self.mouse_event_types = mouse_event_types
@@ -656,6 +838,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         self._mouse_filter = None
         self._overlay_specs = {} if overlays is None else overlays.copy()
         self._overlay_items = {}
+        self.z_reply_queue = z_reply_queue
         self.commands.update(
             {
                 'image': self.proces_image,
@@ -665,6 +848,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
                 'colormap': self.set_colormap,
                 'play': self.play,
                 'z-index': self.set_z_index,
+                'get-z-position': self.get_z_position,
                 'draw-overlay': self.draw_overlay,
                 'remove-overlay': self.remove_overlay,
                 'clear-overlays': self.clear_overlays,
@@ -847,9 +1031,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
     def _update_title(self):
         if self.view is None or self.view.image is None:
             return
-        z_pos = None
-        if self.z_region is not None:
-            z_pos = self.z_region[0] + self.view.currentIndex * self.z_region[2]
+        _index, z_pos = self._z_position()
 
         if self._last_mouse_position:
             x, y = self._last_mouse_position
@@ -914,6 +1096,22 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         if index is not None and not isinstance(index, int):
             raise ValueError('Index must be an integer or None')
         self.view.setCurrentIndex(index)
+
+    def _z_position(self):
+        if (self.view is None or self.view.image is None
+                or self.view.axes.get('t') is None):
+            return None, None
+        index = int(self.view.currentIndex)
+        value = None if self.z_region is None else self.z_region[0] + index * self.z_region[2]
+        return index, value
+
+    def get_z_position(self, request_id):
+        """Reply with a correlated snapshot, without blocking the GUI on an absent reader."""
+        if self.z_reply_queue is not None:
+            try:
+                self.z_reply_queue.put_nowait((request_id, self._z_position()))
+            except Full:
+                pass
 
     def set_z_region(self, region: Optional[Tuple[float, float, float]]):
         """Set the z region for the displayed image."""
