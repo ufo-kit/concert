@@ -7,10 +7,32 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 
-from concert.ext.viewers import PyQtGraphViewer, _PyQtGraphUpdater
+from concert.ext.viewers import PyplotImageViewer, PyQtGraphViewer, _PyQtGraphUpdater
 from concert.tests import TestCase
 from concert.quantities import q
 from concert.base import QuantityValue, WriteAccessError, UnitError
+
+
+async def _get_queue_item(queue, timeout=5):
+    """Wait for feeder-thread delivery without blocking the test's asyncio loop."""
+    async def receive():
+        while True:
+            try:
+                return queue.get_nowait()
+            except Empty:
+                await asyncio.sleep(0.01)
+
+    return await asyncio.wait_for(receive(), timeout=timeout)
+
+
+def _import_pyqtgraph():
+    # pytest 9 no longer skips ImportError from inside an installed optional package
+    # unless explicitly requested. Catch it here for compatibility with older pytest too.
+    try:
+        import pyqtgraph
+    except ImportError as exc:
+        pytest.skip(f'PyQtGraph and a working Qt binding are required: {exc}')
+    return pyqtgraph
 
 
 class TestViewerCommands(TestCase):
@@ -56,6 +78,54 @@ class TestViewerCommands(TestCase):
                 call()
         self.assertEqual(self.viewer._overlays, {})
 
+    async def test_volume_downsampling_preserves_slices(self):
+        await self.viewer.set_downsampling(2)
+        volume = np.arange(5 * 6 * 8).reshape(5, 6, 8)
+        self.viewer._show(volume)
+        command, image = await _get_queue_item(self.viewer._queue)
+        self.assertEqual(command, 'image')
+        np.testing.assert_array_equal(image, volume[:, ::2, ::2])
+
+    async def test_show_reco_scan_forces_volume_after_title(self):
+        volume = np.arange(2 * 3 * 4).reshape(2, 3, 4)
+        region = (0., 2., 1.)
+
+        class Reconstruction:
+            async def get_volume(self):
+                return volume
+
+            async def get_region(self):
+                return region
+
+            async def get_z_parameter(self):
+                return 'z'
+
+        # Simulate a running viewer: the title command makes the queue nonempty,
+        # but the reconstruction image must not be treated as a droppable frame.
+        self.viewer._proc = Mock()
+        self.viewer._proc.is_alive.return_value = True
+        await self.viewer.show_reco_scan(Reconstruction())
+
+        command, title = await _get_queue_item(self.viewer._queue)
+        self.assertEqual((command, title), ('title', 'z'))
+        command, image = await _get_queue_item(self.viewer._queue)
+        self.assertEqual(command, 'image')
+        np.testing.assert_array_equal(image, volume)
+        command, queued_region = await _get_queue_item(self.viewer._queue)
+        self.assertEqual((command, queued_region), ('z-region', region))
+
+    async def test_color_image_downsampling_preserves_channels(self):
+        viewer = await PyplotImageViewer(downsampling=2)
+        try:
+            for channels in (3, 4):
+                image = np.arange(5 * 7 * channels).reshape(5, 7, channels)
+                viewer._show(image)
+                command, downsampled = await _get_queue_item(viewer._queue)
+                self.assertEqual(command, 'image')
+                np.testing.assert_array_equal(downsampled, image[::2, ::2, :])
+        finally:
+            viewer._queue.close()
+
     async def test_mouse_event_receive_timeout_and_cancellation(self):
         self.viewer.set_mouse_events(('press', 'click', 'move'))
         updater = self.viewer._make_updater()
@@ -85,12 +155,7 @@ class TestViewerCommands(TestCase):
 
         async def respond():
             for position in ((3, 16.), (4, 18.), (5, 20.)):
-                while True:
-                    try:
-                        command, request_id = self.viewer._queue.get_nowait()
-                        break
-                    except Empty:
-                        await asyncio.sleep(0.01)
+                command, request_id = await _get_queue_item(self.viewer._queue)
                 self.assertEqual(command, 'get-z-position')
                 self.viewer._z_reply_queue.put((request_id, position))
 
@@ -102,30 +167,26 @@ class TestViewerCommands(TestCase):
             await responder
         finally:
             responder.cancel()
+            await asyncio.gather(responder, return_exceptions=True)
 
     async def test_z_query_timeout_cancellation_and_concurrency(self):
         self.viewer._proc = Mock()
         self.viewer._proc.is_alive.return_value = True
         with self.assertRaises(TimeoutError):
             await self.viewer.get_z_position(timeout=0.02)
-        old_command, old_id = self.viewer._queue.get(timeout=1)
+        old_command, old_id = await _get_queue_item(self.viewer._queue)
         self.assertEqual(old_command, 'get-z-position')
         task = self.viewer.get_z_position()
-        await asyncio.sleep(0.02)
+        # Synchronize on the actual request, not a sleep that assumes CI scheduling speed.
+        await _get_queue_item(self.viewer._queue)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-        self.viewer._queue.get(timeout=1)
         self.viewer._z_reply_queue.put((old_id, (-1, -1)))
 
         async def respond():
             for index in (1, 2):
-                while True:
-                    try:
-                        _command, request_id = self.viewer._queue.get_nowait()
-                        break
-                    except Empty:
-                        await asyncio.sleep(0.01)
+                _command, request_id = await _get_queue_item(self.viewer._queue)
                 self.viewer._z_reply_queue.put((request_id, (index, index * 10)))
 
         responder = asyncio.create_task(respond())
@@ -136,6 +197,23 @@ class TestViewerCommands(TestCase):
             await responder
         finally:
             responder.cancel()
+            await asyncio.gather(responder, return_exceptions=True)
+
+    async def test_python310_timeout_is_normalized(self):
+        self.viewer._proc = Mock()
+        self.viewer._proc.is_alive.return_value = True
+
+        class LegacyAsyncioTimeoutError(Exception):
+            pass
+
+        async def wait_for_timeout(coroutine, timeout):
+            coroutine.close()
+            raise LegacyAsyncioTimeoutError()
+
+        with patch('concert.ext.viewers.asyncio.TimeoutError', LegacyAsyncioTimeoutError), \
+                patch('concert.ext.viewers.asyncio.wait_for', wait_for_timeout):
+            with self.assertRaises(TimeoutError):
+                await self.viewer.get_z_position()
 
     async def test_concert_parameters_and_quantity_units(self):
         viewer = self.viewer
@@ -182,7 +260,7 @@ class TestViewerCommands(TestCase):
 @pytest.fixture
 def updater(monkeypatch):
     monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
-    pg = pytest.importorskip('pyqtgraph')
+    pg = _import_pyqtgraph()
     try:
         app = pg.mkQApp()
     except ImportError:
@@ -260,6 +338,16 @@ def test_z_position_tracks_timeline_and_region(updater):
     assert backend._z_position() == (None, None)
 
 
+def test_rgb_title_shows_channels_without_volume_position(updater):
+    updater.title = 'RGB'
+    updater.proces_image(np.array([[[1, 2, 3], [4, 5, 6]]], dtype=np.uint8))
+    updater._last_mouse_position = (1, 0)
+    updater._update_title()
+    title = updater.view.view.titleLabel.text
+    assert 'RGB x=1 y=0 [4, 5, 6]' in title
+    assert 'z=' not in title
+
+
 def test_overlays_queued_before_image(updater):
     backend = _PyQtGraphUpdater(Queue())
     spec = overlay_spec('line', ((1, 2), (3, 4)))
@@ -269,6 +357,21 @@ def test_overlays_queued_before_image(updater):
     try:
         backend.proces_image(np.zeros((10, 10)))
         assert set(backend._overlay_items) == {'line'}
+    finally:
+        backend.view.close()
+        backend.view.deleteLater()
+        from pyqtgraph.Qt import QtCore
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_colormap_queued_before_image(updater):
+    backend = _PyQtGraphUpdater(Queue())
+    backend.set_colormap('viridis')
+    assert backend.colormap == 'viridis'
+    try:
+        with patch.object(backend, 'set_colormap', wraps=backend.set_colormap) as set_colormap:
+            backend.proces_image(np.zeros((10, 10)))
+        set_colormap.assert_called_once_with('viridis')
     finally:
         backend.view.close()
         backend.view.deleteLater()
@@ -383,7 +486,7 @@ def _spawn_mouse_sender(queue, motion_queue, z_queue):
 
 
 def test_spawn_return_channel():
-    pytest.importorskip('pyqtgraph')
+    _import_pyqtgraph()
     ctx = mp.get_context('spawn')
     queue, motion_queue, z_queue = ctx.Queue(), ctx.Queue(maxsize=1), ctx.Queue()
     process = ctx.Process(target=_spawn_mouse_sender, args=(queue, motion_queue, z_queue))
