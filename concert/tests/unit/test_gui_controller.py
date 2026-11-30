@@ -10,6 +10,128 @@ from concert.tests import TestCase
 
 
 class TestController(TestCase):
+    async def test_cancelled_shutdown_keeps_write_owned(self):
+        param = self.make_param()
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def setter(value):
+            started.set()
+            await release.wait()
+        param.set.side_effect = setter
+        controller = ParameterController(param)
+        controller.request('write', 3)
+        await started.wait()
+        shutdown = asyncio.create_task(controller.shutdown())
+        await asyncio.sleep(0)
+        shutdown.cancel()
+        await asyncio.gather(shutdown, return_exceptions=True)
+        assert controller.busy
+        release.set()
+        await controller.shutdown()
+        assert controller.written_value == 3
+
+    async def test_concert_abort_does_not_publish_none(self):
+        from concert.session.utils import abort_awaiting
+        started = asyncio.Event()
+
+        class Device(Parameterizable):
+            value = Parameter()
+
+            async def _get_value(self):
+                started.set()
+                await asyncio.Event().wait()
+        device = await Device()
+        controller = ParameterController(device['value'])
+        task = controller.request('read')
+        await started.wait()
+        abort_awaiting()
+        await asyncio.gather(task, return_exceptions=True)
+        assert controller.value is UNREAD and controller.last_read_at is None
+
+    async def test_observer_failures_do_not_change_device_outcome(self):
+        controller = ParameterController(self.make_param())
+
+        def broken(event, controller):
+            raise RuntimeError('observer failure')
+        controller.subscribe(broken)
+        await controller.read()
+        assert controller.value == 1 and controller.error is None
+        await controller.write(2)
+        assert controller.written_value == 2 and controller.error is None
+
+    async def test_value_is_published_before_metadata_and_timeout_is_separate(self):
+        param = self.make_param()
+        param.target_readable = True
+        started = asyncio.Event()
+
+        async def target():
+            started.set()
+            await asyncio.Event().wait()
+        param.get_target = target
+        controller = ParameterController(param, metadata_timeout=0.01)
+        events = []
+        controller.subscribe(lambda event, controller: events.append(event))
+        task = controller.request('read')
+        await started.wait()
+        assert controller.value == 1 and 'value' in events
+        await task
+        assert isinstance(controller.metadata_error, TimeoutError)
+        assert controller.error is None
+
+    async def test_cross_loop_use_is_rejected_even_after_operation_finishes(self):
+        controller = ParameterController(self.make_param())
+        await controller.read()
+
+        def other_loop():
+            async def read():
+                try:
+                    await controller.read()
+                except RuntimeError as error:
+                    assert 'different asyncio' in str(error)
+                else:
+                    raise AssertionError('Cross-loop use accepted')
+            asyncio.run(read())
+        await asyncio.to_thread(other_loop)
+
+    async def test_read_timeout_cleans_cancelled_legacy_getter(self):
+        started = asyncio.Event()
+
+        class Device(Parameterizable):
+            value = Parameter()
+
+            async def _get_value(self):
+                started.set()
+                await asyncio.Event().wait()
+        device = await Device()
+        controller = ParameterController(device['value'], read_timeout=0.01)
+        await controller.read()
+        assert isinstance(controller.error, TimeoutError)
+        assert controller.value is UNREAD and controller.last_read_at is None
+        assert not controller.busy
+
+    async def test_metadata_reads_each_source_bound_only_once(self):
+        class Device(Parameterizable):
+            position = Quantity(q.mm, lower=0 * q.mm, upper=10 * q.mm)
+
+            async def _get_position(self):
+                return 1 * q.mm
+        device = await Device()
+        param = device['position']
+        readers = {}
+        for name in ('lower_user', 'upper_user', 'lower_external', 'upper_external'):
+            original = getattr(param, 'get_' + name)
+
+            async def read(original=original):
+                return await original()
+            reader = AsyncMock(side_effect=read)
+            setattr(param, 'get_' + name, reader)
+            readers[name] = reader
+        controller = ParameterController(param)
+        await controller.read()
+        assert controller.lower == 0 * q.mm and controller.upper == 10 * q.mm
+        for reader in readers.values():
+            reader.assert_awaited_once()
+
     async def test_public_metadata_and_software_state(self):
         class Device(Parameterizable):
             state = State(default='standby')

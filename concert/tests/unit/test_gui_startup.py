@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from concert.gui import with_signals
+from concert.gui import with_signals, GuiSession
 from concert.session.utils import StartCommand
 
 
@@ -69,3 +69,22 @@ def test_signal_decorator_reports_and_propagates_error():
         asyncio.run(operation())
     error.emit.assert_called_once()
     finished.emit.assert_called_once_with()
+
+
+def test_session_failure_still_stops_event_pump():
+    async def exercise():
+        session = GuiSession()
+        session._event_task = asyncio.create_task(asyncio.sleep(100))
+
+        class Broken:
+            async def shutdown(self):
+                raise RuntimeError('resource failed')
+        session.register(Broken())
+        try:
+            await session.shutdown()
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError('Expected resource failure')
+        assert session._event_task is None and not session._controllers
+    asyncio.run(exercise())
