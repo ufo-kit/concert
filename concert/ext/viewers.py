@@ -1,5 +1,6 @@
 """Opening images in external programs."""
 import abc
+import asyncio
 import collections
 import multiprocessing as mp
 import numpy as np
@@ -7,7 +8,8 @@ import os
 import time
 import logging
 from abc import abstractmethod
-from queue import Empty
+from queue import Empty, Full
+from uuid import uuid4
 from typing import Callable, Optional, Tuple
 
 from concert.experiments.addons.base import OnlineReconstruction
@@ -341,11 +343,168 @@ class ImageViewerBase(ViewerBase):
 
 class PyQtGraphViewer(ImageViewerBase):
 
-    """Dynamic image viewer using PyQtGraph."""
+    """Dynamic image viewer using PyQtGraph.
+
+    Drawing methods return string IDs, not Qt objects. Pass an existing ``item_id`` to replace
+    an overlay, or use :meth:`remove_overlay` to remove it. Coordinates are in displayed-image
+    pixels (after downsampling); overlays persist across images and volume slices. Commands may
+    be queued before the first image is shown.
+
+    Mouse events are opt-in via :meth:`set_mouse_events` and received in the calling process via
+    :meth:`get_mouse_event` or :meth:`mouse_events`. They observe, rather than consume, normal
+    viewer interactions. No Qt objects or callbacks are transferred between processes.
+    """
+
+    _MOUSE_EVENTS = frozenset(('move', 'drag', 'press', 'release', 'click', 'double-click'))
+
+    async def __ainit__(self, **kwargs):
+        await super().__ainit__(**kwargs)
+        self._overlays = {}
+        self._mouse_event_types = ()
+        self._mouse_move_interval = 0.05
+        # Separate motion traffic so it cannot fill the queue used for clicks and buttons.
+        self._mouse_queue = _MP_CTX.Queue(maxsize=128)
+        self._mouse_motion_queue = _MP_CTX.Queue(maxsize=1)
+        self._mouse_queue.cancel_join_thread()
+        self._mouse_motion_queue.cancel_join_thread()
 
     def _make_updater(self):
         return _PyQtGraphUpdater(self._queue, limits=self._limits, title=self._title,
-                                 show_refresh_rate=self._show_refresh_rate)
+                                 show_refresh_rate=self._show_refresh_rate,
+                                 mouse_queue=self._mouse_queue,
+                                 mouse_motion_queue=self._mouse_motion_queue,
+                                 mouse_event_types=self._mouse_event_types,
+                                 mouse_move_interval=self._mouse_move_interval,
+                                 overlays=self._overlays.copy())
+
+    @staticmethod
+    def _point(value):
+        try:
+            x, y = value
+            point = (float(x), float(y))
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Coordinates must be a pair of finite numbers') from exc
+        if not all(np.isfinite(point)):
+            raise ValueError('Coordinates must be a pair of finite numbers')
+        return point
+
+    @staticmethod
+    def _color(value):
+        # Keep the wire format independent of Qt and reject GUI objects before queueing them.
+        if isinstance(value, str):
+            return value
+        if isinstance(value, (tuple, list)) and len(value) in (3, 4):
+            if all(isinstance(v, int) and 0 <= v <= 255 for v in value):
+                return tuple(value)
+        raise ValueError('Color must be a name, hex string, or RGB/RGBA tuple of bytes')
+
+    def _draw_overlay(self, kind, geometry, *, color, width=1, fill=None, item_id=None):
+        color = self._color(color)
+        fill = None if fill is None else self._color(fill)
+        width = float(width)
+        if not np.isfinite(width) or width <= 0:
+            raise ValueError('Width must be a positive finite number')
+        if item_id is None:
+            item_id = uuid4().hex
+        if not isinstance(item_id, str) or not item_id:
+            raise ValueError('Overlay ID must be a nonempty string')
+        spec = dict(kind=kind, geometry=geometry, color=color, width=width, fill=fill)
+        self._overlays[item_id] = spec
+        self._queue.put(('draw-overlay', (item_id, spec)))
+        return item_id
+
+    def draw_line(self, start, end, *, color='red', width=1, item_id=None):
+        """Draw a line from *start* to *end*, each an ``(x, y)`` pair, and return its ID."""
+        return self._draw_overlay('line', (self._point(start), self._point(end)),
+                                  color=color, width=width, item_id=item_id)
+
+    def draw_rectangle(self, position, size, *, color='red', width=1, fill=None, item_id=None):
+        """Draw a rectangle at *position* with ``(width, height)`` *size* and return its ID."""
+        return self._draw_shape('rectangle', position, size, color, width, fill, item_id)
+
+    def draw_ellipse(self, position, size, *, color='red', width=1, fill=None, item_id=None):
+        """Draw an ellipse inside the rectangle given by *position* and *size*."""
+        return self._draw_shape('ellipse', position, size, color, width, fill, item_id)
+
+    def _draw_shape(self, kind, position, size, color, width, fill, item_id):
+        position, size = self._point(position), self._point(size)
+        if any(value <= 0 for value in size):
+            raise ValueError('Size must contain positive numbers')
+        return self._draw_overlay(kind, (position, size), color=color, width=width,
+                                  fill=fill, item_id=item_id)
+
+    def draw_text(self, text, position, *, color='red', font_size=12, anchor=(0, 0), item_id=None):
+        """Draw plain *text* at *position* and return its ID. Font size is in points.
+
+        *anchor* specifies which fraction of the text box is placed at *position*; ``(0, 0)``
+        is the top-left corner and ``(0.5, 0.5)`` centers the text.
+        """
+        if not isinstance(text, str):
+            raise ValueError('Text must be a string')
+        font_size = float(font_size)
+        if not np.isfinite(font_size) or font_size <= 0:
+            raise ValueError('Font size must be a positive finite number')
+        return self._draw_overlay('text', (text, self._point(position), font_size,
+                                          self._point(anchor)), color=color, item_id=item_id)
+
+    def remove_overlay(self, item_id):
+        """Remove an overlay by ID. Removing an unknown ID is harmless."""
+        self._overlays.pop(item_id, None)
+        self._queue.put(('remove-overlay', item_id))
+
+    def clear_overlays(self):
+        """Remove all user overlays, leaving the image and FPS indicator intact."""
+        self._overlays.clear()
+        self._queue.put(('clear-overlays', None))
+
+    def set_mouse_events(self, events=('click',), *, move_interval=0.05):
+        """Enable the given event types; pass ``()`` to disable forwarding.
+
+        Types are ``move``, ``drag``, ``press``, ``release``, ``click`` and ``double-click``.
+        Motion is throttled to *move_interval* seconds and dropped if its queue is full.
+        Button events have a separate bounded queue (128 entries); overflow is also dropped,
+        never blocking the GUI. Already queued events remain available after disabling.
+        """
+        if isinstance(events, str):
+            events = (events,)
+        events = tuple(events)
+        if any(event not in self._MOUSE_EVENTS for event in events):
+            raise ValueError(f'Mouse event types must be from {sorted(self._MOUSE_EVENTS)}')
+        move_interval = float(move_interval)
+        if not np.isfinite(move_interval) or move_interval < 0:
+            raise ValueError('Move interval must be a nonnegative finite number')
+        self._mouse_event_types = events
+        self._mouse_move_interval = move_interval
+        self._queue.put(('mouse-events', (events, move_interval)))
+
+    @background
+    async def get_mouse_event(self, timeout=None):
+        """Wait for a mouse event without blocking the asyncio loop.
+
+        Return a plain dictionary containing ``type``, ``x``, ``y`` (fractional pixel coordinates),
+        ``z`` (slice index, or None for 2D), ``button`` (name or None), ``buttons`` and ``modifiers``
+        (tuples of names), and a monotonic ``timestamp``. Coordinates outside the image are ignored.
+        Button events take priority over motion, so delivery is not globally time-ordered.
+        Only one consumer should read events. Raise TimeoutError if *timeout* seconds elapse.
+        Cancellation leaves unread events in the queues.
+        """
+        if timeout is not None and (not np.isfinite(timeout) or timeout < 0):
+            raise ValueError('Timeout must be a nonnegative finite number or None')
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            for queue in (self._mouse_queue, self._mouse_motion_queue):
+                try:
+                    return queue.get_nowait()
+                except Empty:
+                    pass
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError('No mouse event received')
+            await asyncio.sleep(0.01)
+
+    async def mouse_events(self):
+        """Yield mouse events until the consuming task is cancelled or stops iterating."""
+        while True:
+            yield await self.get_mouse_event()
 
     @background
     async def show_reco_scan(self, reco: OnlineReconstruction):
@@ -474,7 +633,9 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
     """Fast PyQtGraph-based image viewing backend."""
 
     def __init__(self, queue: mp.Queue, limits: str = 'stream', title: str = "",
-                 show_refresh_rate: bool = False, force: bool = False):
+                 show_refresh_rate: bool = False, force: bool = False, *, mouse_queue=None,
+                 mouse_motion_queue=None, mouse_event_types=(), mouse_move_interval=0.05,
+                 overlays=None):
         super().__init__()
         self.queue = queue
         self.title = title
@@ -487,6 +648,14 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         self.last_text_time = time.perf_counter()
         self.last_time = time.perf_counter()
         self.z_region = None
+        self.mouse_queue = mouse_queue
+        self.mouse_motion_queue = mouse_motion_queue
+        self.mouse_event_types = mouse_event_types
+        self.mouse_move_interval = mouse_move_interval
+        self._last_motion_time = -float('inf')
+        self._mouse_filter = None
+        self._overlay_specs = {} if overlays is None else overlays.copy()
+        self._overlay_items = {}
         self.commands.update(
             {
                 'image': self.proces_image,
@@ -496,6 +665,10 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
                 'colormap': self.set_colormap,
                 'play': self.play,
                 'z-index': self.set_z_index,
+                'draw-overlay': self.draw_overlay,
+                'remove-overlay': self.remove_overlay,
+                'clear-overlays': self.clear_overlays,
+                'mouse-events': self.set_mouse_events,
             }
         )
         self._last_mouse_position = None
@@ -538,13 +711,141 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
     def _pg_mouse_moved(self, ev):
         if self.view.imageItem.sceneBoundingRect().contains(ev):
             pos = self.view.imageItem.mapFromScene(ev)
-            x = int(pos.x() + 0.5)
-            y = int(pos.y() + 0.5)
+            x = int(np.floor(pos.x()))
+            y = int(np.floor(pos.y()))
             self._last_mouse_position = (x, y)
             self._update_title()
 
+    def set_mouse_events(self, settings):
+        self.mouse_event_types, self.mouse_move_interval = settings
+
+    @staticmethod
+    def _button_name(button):
+        from pyqtgraph.Qt import QtCore
+
+        for name, enum_name in (('left', 'LeftButton'), ('right', 'RightButton'),
+                                ('middle', 'MiddleButton'), ('back', 'BackButton'),
+                                ('forward', 'ForwardButton')):
+            if button == getattr(QtCore.Qt.MouseButton, enum_name):
+                return name
+        return None
+
+    def _send_mouse_event(self, kind, position, button, buttons, modifiers):
+        from pyqtgraph.Qt import QtCore
+
+        if kind not in self.mouse_event_types or self.view.imageItem.image is None:
+            return
+        pos = self.view.imageItem.mapFromScene(position)
+        image = self.view.imageItem.image
+        if not (0 <= pos.x() < image.shape[1] and 0 <= pos.y() < image.shape[0]):
+            return
+        now = time.monotonic()
+        motion = kind in ('move', 'drag')
+        if motion and now - self._last_motion_time < self.mouse_move_interval:
+            return
+        queue = self.mouse_motion_queue if motion else self.mouse_queue
+        if queue is None:
+            return
+        event = dict(type=kind, x=float(pos.x()), y=float(pos.y()),
+                     z=self.view.currentIndex if self.view.axes.get('t') is not None else None,
+                     button=self._button_name(button),
+                     buttons=tuple(name for name, enum_name in
+                                   (('left', 'LeftButton'), ('right', 'RightButton'),
+                                    ('middle', 'MiddleButton'), ('back', 'BackButton'),
+                                    ('forward', 'ForwardButton'))
+                                   if buttons & getattr(QtCore.Qt.MouseButton, enum_name)),
+                     modifiers=tuple(name for name, enum_name in
+                                     (('shift', 'ShiftModifier'), ('control', 'ControlModifier'),
+                                      ('alt', 'AltModifier'), ('meta', 'MetaModifier'))
+                                     if modifiers & getattr(QtCore.Qt.KeyboardModifier, enum_name)),
+                     timestamp=now)
+        try:
+            queue.put_nowait(event)
+        except Full:
+            pass
+        if motion:
+            self._last_motion_time = now
+
+    def _pg_mouse_clicked(self, event):
+        # PyQtGraph synthesizes clicks only when a press/release was not a drag.
+        if not event.double():
+            self._send_mouse_event('click', event.scenePos(), event.button(), event.buttons(),
+                                   event.modifiers())
+
+    def _install_mouse_filter(self):
+        from pyqtgraph.Qt import QtCore
+
+        updater = self
+
+        class MouseFilter(QtCore.QObject):
+            def eventFilter(self, watched, event):
+                types = QtCore.QEvent.Type
+                kind = {types.GraphicsSceneMousePress: 'press',
+                        types.GraphicsSceneMouseRelease: 'release',
+                        types.GraphicsSceneMouseDoubleClick: 'double-click',
+                        types.GraphicsSceneMouseMove: 'move'}.get(event.type())
+                if kind is not None:
+                    if kind == 'move' and event.buttons() != QtCore.Qt.MouseButton.NoButton:
+                        kind = 'drag'
+                    updater._send_mouse_event(kind, event.scenePos(), event.button(),
+                                               event.buttons(), event.modifiers())
+                return False
+
+        scene = self.view.imageItem.scene()
+        self._mouse_filter = MouseFilter(scene)
+        scene.installEventFilter(self._mouse_filter)
+        scene.sigMouseClicked.connect(self._pg_mouse_clicked)
+
+    def draw_overlay(self, command):
+        item_id, spec = command
+        self.remove_overlay(item_id)
+        self._overlay_specs[item_id] = spec
+        if self.view is not None:
+            self._make_overlay(item_id, spec)
+
+    def _make_overlay(self, item_id, spec):
+        import pyqtgraph as pg
+        from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+
+        geometry = spec['geometry']
+        kind = spec['kind']
+        if kind == 'text':
+            text, position, font_size, anchor = geometry
+            item = pg.TextItem(text=text, color=spec['color'], anchor=anchor)
+            font = QtGui.QFont()
+            font.setPointSizeF(font_size)
+            item.setFont(font)
+            item.setPos(*position)
+        else:
+            if kind == 'line':
+                start, end = geometry
+                item = QtWidgets.QGraphicsLineItem(*start, *end)
+            else:
+                position, size = geometry
+                cls = (QtWidgets.QGraphicsRectItem if kind == 'rectangle'
+                       else QtWidgets.QGraphicsEllipseItem)
+                item = cls(*position, *size)
+                item.setBrush(pg.mkBrush(spec['fill']))
+            item.setPen(pg.mkPen(spec['color'], width=spec['width']))
+        item.setAcceptedMouseButtons(QtCore.Qt.MouseButton.NoButton)
+        item.setAcceptHoverEvents(False)
+        item.setZValue(10)
+        self.view.addItem(item, ignoreBounds=True)
+        item.setParentItem(self.view.imageItem)
+        self._overlay_items[item_id] = item
+
+    def remove_overlay(self, item_id):
+        self._overlay_specs.pop(item_id, None)
+        item = self._overlay_items.pop(item_id, None)
+        if item is not None:
+            self.view.removeItem(item)
+
+    def clear_overlays(self, _arg=None):
+        for item_id in list(self._overlay_specs):
+            self.remove_overlay(item_id)
+
     def _update_title(self):
-        if self.view is None:
+        if self.view is None or self.view.image is None:
             return
         z_pos = None
         if self.z_region is not None:
@@ -552,7 +853,11 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
         if self._last_mouse_position:
             x, y = self._last_mouse_position
-            position_info = f'x={x} y={y} [{self.view.imageItem.image[y-1, x-1]:g}]'
+            image = self.view.imageItem.image
+            if 0 <= y < image.shape[0] and 0 <= x < image.shape[1]:
+                position_info = f'x={x} y={y} [{image[y, x]:g}]'
+            else:
+                position_info = ""
         else:
             position_info = ""
 
@@ -575,9 +880,13 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
             self.view = pg.ImageView(view=self.plot)
             self.view.imageItem.scene().sigMouseMoved.connect(self._pg_mouse_moved)
             self.view.timeLine.sigPositionChanged.connect(self._update_title)
+            self._install_mouse_filter()
+            for item_id, spec in self._overlay_specs.items():
+                self._make_overlay(item_id, spec)
             self.make_refresh_rate_text()
 
         self.update_all(image)
+        self._update_title()
 
         if first:
             self.update_limits(self.clim)
