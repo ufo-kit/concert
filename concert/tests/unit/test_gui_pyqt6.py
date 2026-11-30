@@ -138,7 +138,7 @@ from PyQt6.QtWidgets import QApplication
 import qasync
 
 namespace = runpy.run_path('bin/gui_standalone.py', run_name='gui_smoke_test')
-assert namespace['QApplication'] is QApplication
+assert isinstance(namespace['get_application'](), QApplication)
 assert qasync.QApplication is QApplication
 ''')
 
@@ -494,4 +494,78 @@ async def main():
             other.close()
 
 qasync.run(main())
+''')
+
+
+def test_standalone_initialization_failure_cleans_session():
+    run_gui_script('''
+import runpy
+from unittest.mock import AsyncMock, patch
+import qasync
+from concert.gui import get_application, GuiSession
+get_application()
+namespace = runpy.run_path('bin/gui_standalone.py', run_name='gui_failure_test')
+sessions = []
+original = GuiSession.start
+def start(self):
+    sessions.append(self)
+    return original(self)
+async def exercise():
+    with patch.object(GuiSession, 'start', start), patch.object(
+            namespace['ParameterizableWidget'], '__init__', side_effect=RuntimeError('init failed')):
+        try:
+            await namespace['main']()
+        except RuntimeError as error:
+            assert str(error) == 'init failed'
+        else:
+            raise AssertionError('Expected initialization failure')
+    assert sessions[0]._shutdown_task.done()
+    assert not sessions[0]._controllers
+qasync.run(exercise())
+''')
+
+
+def test_standalone_experiment_failure_during_close_cleans_session():
+    run_gui_script('''
+import asyncio
+import runpy
+from unittest.mock import patch
+from PyQt6.QtWidgets import QApplication, QPushButton, QLabel
+import qasync
+from concert.gui import get_application, GuiSession
+get_application()
+namespace = runpy.run_path('bin/gui_standalone.py', run_name='gui_run_failure_test')
+sessions = []
+original = GuiSession.start
+def start(self):
+    sessions.append(self)
+    return original(self)
+async def exercise():
+    started, release = asyncio.Event(), asyncio.Event()
+    async def fail(self):
+        started.set()
+        await release.wait()
+        raise RuntimeError('acquisition failed')
+    with patch.object(GuiSession, 'start', start), patch.object(
+            namespace['LocalSteppedTomography'], 'run', fail):
+        main = asyncio.create_task(namespace['main']())
+        button = None
+        for _ in range(200):
+            for window in QApplication.topLevelWidgets():
+                for candidate in window.findChildren(QPushButton):
+                    if candidate.text() == 'Run experiment' and window.isVisible():
+                        button = candidate
+            if button is not None:
+                break
+            await asyncio.sleep(0.01)
+        assert button is not None
+        button.click()
+        await asyncio.wait_for(started.wait(), 2)
+        window = button.window()
+        window.close()
+        release.set()
+        await asyncio.wait_for(main, 2)
+        assert any('acquisition failed' in label.text() for label in window.findChildren(QLabel))
+        assert sessions[0]._shutdown_task.done() and not sessions[0]._controllers
+qasync.run(exercise())
 ''')

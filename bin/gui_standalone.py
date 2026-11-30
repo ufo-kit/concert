@@ -9,7 +9,7 @@ from concert.storage import DirectoryWalker
 from concert.gui.parameterizable import ParameterizableWidget
 from concert.gui import get_application, GuiSession
 from concert.quantities import q
-from PyQt6.QtWidgets import (QApplication, QPushButton, QWidget, QHBoxLayout, QGroupBox,
+from PyQt6.QtWidgets import (QPushButton, QWidget, QHBoxLayout, QGroupBox,
                              QVBoxLayout, QTabWidget, QLabel)
 from concert.gui.style import apply_style
 from qasync import asyncSlot
@@ -17,14 +17,30 @@ from qasync import asyncSlot
 import qasync
 import asyncio
 import sys
+import tempfile
 
 
 async def main(auto_close=False):
+    session = GuiSession().start()
+    directory = tempfile.TemporaryDirectory(prefix='concert-gui-')
+    try:
+        await _main(session, directory.name, auto_close)
+    finally:
+        async def cleanup():
+            try:
+                await session.shutdown()
+            finally:
+                directory.cleanup()
+        # Retain temporary storage until owned cleanup actually completes.
+        cleanup_task = asyncio.create_task(cleanup())
+        await asyncio.shield(cleanup_task)
+
+
+async def _main(session, directory, auto_close):
     app = get_application()
     # Keep Qt running until async cleanup completes, rather than awaiting it
     # after aboutToQuit has already stopped the qasync event loop.
     app.setQuitOnLastWindowClosed(False)
-    session = GuiSession().start()
 
     lin = await LinearMotor()
     lin_widget = ParameterizableWidget(lin, session=session, order=['position', 'state'])
@@ -35,7 +51,7 @@ async def main(auto_close=False):
     sample_changer_widget.setWindowTitle("Sample Changer")
 
     # Experiment
-    walker = await DirectoryWalker()
+    walker = await DirectoryWalker(root=directory)
     camera = await Camera()
     shutter = await Shutter()
     tomo_motor = await RotationMotor()
@@ -46,9 +62,10 @@ async def main(auto_close=False):
         'Image size': ['roi_width', 'roi_height'],
     })
 
-    exp = await LocalSteppedTomography(walker=walker, flat_motor=lin, tomography_motor=tomo_motor, radio_position=0 * q.mm,
-                                  flat_position=10 * q.mm, camera=camera, shutter=shutter)
-
+    exp = await LocalSteppedTomography(
+        walker=walker, flat_motor=lin, tomography_motor=tomo_motor,
+        radio_position=0 * q.mm, flat_position=10 * q.mm,
+        camera=camera, shutter=shutter)
 
     viewer = await PyQtGraphViewer()
     live_view = await Consumer(experiment=exp, consumer=viewer)
@@ -57,8 +74,10 @@ async def main(auto_close=False):
     run_button = QPushButton('Run experiment')
     run_button.setObjectName('concertPrimary')
     run_button.setMinimumHeight(40)
-
-
+    experiment_error = QLabel()
+    experiment_error.setObjectName('concertError')
+    experiment_error.setWordWrap(True)
+    experiment_error.hide()
 
     experiment_task = None
 
@@ -67,14 +86,19 @@ async def main(auto_close=False):
         nonlocal experiment_task
         experiment_task = asyncio.current_task()
         run_button.setEnabled(False)
+        experiment_error.hide()
         try:
             await exp.run()
+        except Exception as error:
+            experiment_error.setText(f'Experiment failed: {error}')
+            experiment_error.show()
         finally:
             run_button.setEnabled(True)
             experiment_task = None
 
     run_button.clicked.connect(run_exp)
     exp_widget.add_widget(run_button)
+    exp_widget.add_widget(experiment_error)
 
     def make_frame(name, widget):
         group_box = QGroupBox(name)
@@ -127,11 +151,11 @@ async def main(auto_close=False):
     try:
         await closed.wait()
     finally:
-        if experiment_task is not None:
-            await asyncio.shield(experiment_task)
-        await asyncio.gather(*(widget.shutdown() for widget in (
-            lin_widget, sample_changer_widget, tomo_motor_widget, camera_widget, exp_widget)))
-        await session.shutdown()
+        try:
+            if experiment_task is not None:
+                await asyncio.shield(experiment_task)
+        finally:
+            await session.shutdown()
 
 
 if __name__ == "__main__":
