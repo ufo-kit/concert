@@ -78,8 +78,8 @@ class Alignment(AsyncObject):
 
         def finished(_result):
             if not result.done():
-                result.set_result(dialog.standardButton(dialog.clickedButton()) ==
-                                  QMessageBox.StandardButton.Yes)
+                result.set_result(dialog.standardButton(dialog.clickedButton())
+                                  == QMessageBox.StandardButton.Yes)
 
         dialog.finished.connect(finished)
         dialog.open()
@@ -174,6 +174,7 @@ class Alignment(AsyncObject):
             raise
         finally:
             self._viewer.hide()
+
             async def restore():
                 await self._camera.set_trigger_source(trigger_source)
                 if was_recording:

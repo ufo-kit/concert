@@ -1355,7 +1355,9 @@ class AsyncObject(metaclass=AsyncType):
 
     async def __ainit__(self, **kwargs):
         if len(kwargs):
-            raise TypeError(f"Not all arguments were used. Check for correct spelling of keyword arguments. Remaining arguments are {kwargs.keys()}")
+            raise TypeError(
+                "Not all arguments were used. Check for correct spelling of keyword arguments. "
+                f"Remaining arguments are {kwargs.keys()}")
 
 
 class Parameterizable(AsyncObject, abc.ABC):
