@@ -32,8 +32,15 @@ class ScalarEditor:
             raise ValueError('Read a supported scalar value before writing, or supply an editor')
         return self.widget.isChecked() if self.data_type is bool else self.data_type(self.widget.text())
 
+    def accepts_observed(self, value):
+        """A dirty scalar editor must not submit using a stale observed type."""
+        return self.data_type is None or type(value) is self.data_type
+
 
 class QuantityEditor(ScalarEditor):
+    def accepts_observed(self, value):
+        return True
+
     @property
     def editable(self):
         return self.param.writable

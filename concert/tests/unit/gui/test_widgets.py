@@ -1,23 +1,24 @@
 """Normal pytest-qt tests for presentation; device logic is tested separately."""
 import asyncio
+from unittest.mock import patch
 
 import pytest
 
-pytest.importorskip('PyQt6')
-pytest.importorskip('qasync')
-pytest.importorskip('pytestqt')
-
-from PyQt6.QtCore import Qt, QPoint, QTimer
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QApplication, QTabWidget, QWidget
-from qasync import QEventLoop
-
 from concert.base import Parameterizable, Parameter, Quantity, Selection
 from concert.gui import GuiSession
-from concert.gui.editors import ScalarEditor
-from concert.gui.parameterizable import ParameterizableWidget
-from concert.gui.tools import Alignment
 from concert.quantities import q
-from unittest.mock import patch
+
+try:
+    from PyQt6.QtCore import Qt, QPoint, QTimer
+    from PyQt6.QtWidgets import QCheckBox, QMessageBox, QApplication, QTabWidget, QWidget
+    from qasync import QEventLoop
+    from concert.gui.editors import ScalarEditor
+    from concert.gui.parameterizable import ParameterizableWidget
+    from concert.gui.tools import Alignment
+except ImportError:
+    pytest.skip('GUI tests require the optional Qt dependencies', allow_module_level=True)
+
+pytest.importorskip('pytestqt')
 
 
 class Device(Parameterizable):
@@ -127,7 +128,7 @@ def test_read_age_updates_and_write_does_not_reset_it(qtbot, loop):
     timestamp = row.controller.last_read_at
     for elapsed, expected in ((5, '5s ago'), (125, '2m ago'),
                               (7200, '2h ago'), (172800, '2d ago')):
-        with patch('concert.gui.parameterizable.time.monotonic', return_value=timestamp + elapsed):
+        with patch('concert.gui.parameterizable.time.monotonic', return_value=timestamp + elapsed + 0.5):
             row._update_controls()
             assert row.status_label.text() == expected
     loop.run_until_complete(row.write())
@@ -269,6 +270,7 @@ def test_hiding_widget_preserves_submitted_write(qtbot, loop):
     row = widget.params['value']
     loop.run_until_complete(row.read())
     row.value.setChecked(False)
+
     async def submit():
         row.request_write()
         await asyncio.wait_for(started.wait(), 2)
@@ -493,4 +495,38 @@ def test_limits_are_collapsed_editable_and_locked(qtbot, loop):
     assert loop.run_until_complete(device['position'].get_lower_user()) == 0 * q.mm
     row.limits_toggle.setChecked(False)
     assert row.limits_panel.isHidden()
+    loop.run_until_complete(widget.shutdown())
+
+
+def test_unavailable_limit_cannot_be_accidentally_cleared(qtbot, loop):
+    device = loop.run_until_complete(Device())
+    widget = ParameterizableWidget(device, initial_read=False)
+    qtbot.addWidget(widget)
+    row = widget.params['position']
+    assert not row.limit_buttons['lower'].isEnabled()
+    row.limits.display({})
+    assert 'Unavailable' in row.limit_editors['lower'].widget.placeholderText()
+    row.request_limit('lower')
+    assert 'unavailable' in row.error_label.text().lower()
+    assert loop.run_until_complete(device['position'].get_lower_user()) == 0 * q.mm
+    row.limit_editors['lower'].widget.setText('1')
+    row._update_controls()
+    assert row.limit_buttons['lower'].isEnabled()
+    loop.run_until_complete(widget.shutdown())
+
+
+def test_dirty_scalar_type_change_requires_reset(qtbot, loop):
+    device = loop.run_until_complete(Device())
+    widget = ParameterizableWidget(device, initial_read=False)
+    qtbot.addWidget(widget)
+    row = widget.params['value']
+    loop.run_until_complete(row.read())
+    row.value.setChecked(False)
+    device.current = 'new type'
+    loop.run_until_complete(row.read())
+    assert not row.write_button.isEnabled()
+    loop.run_until_complete(row.write())
+    assert device.current == 'new type'
+    row.reset_edit()
+    assert row.value.text() == 'new type' and row.write_button.isEnabled()
     loop.run_until_complete(widget.shutdown())

@@ -2,6 +2,7 @@
 import math
 import asyncio
 import weakref
+import time
 
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
@@ -20,15 +21,20 @@ def interval_seconds(interval):
 class RefreshScheduler:
     def __init__(self, owner):
         self.rows = []
+        self._next_display = 0
         self.timer = QTimer(owner)
         self.timer.setInterval(50)
         self.timer.timeout.connect(self.tick)
         self.timer.start()
 
     def tick(self):
+        now = time.monotonic()
+        display = now >= self._next_display
+        if display:
+            self._next_display = now + 1
         for row in tuple(self.rows):
             row.update_visibility()
-            if row.is_value_visible():
+            if display and row.is_value_visible():
                 row._update_controls()
 
     def stop(self):

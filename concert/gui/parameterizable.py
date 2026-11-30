@@ -6,17 +6,19 @@ from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QTimer, Qt, QSize, pyqtSignal
 from PyQt6.QtWidgets import (QWidget, QLabel, QPushButton, QHBoxLayout,
                              QVBoxLayout, QStyle, QMenu, QScrollArea, QSizePolicy,
-                             QGroupBox, QLineEdit, QCheckBox, QComboBox, QToolButton)
+                             QGroupBox, QLineEdit, QCheckBox, QComboBox)
 
 from concert.base import Parameterizable, QuantityValue, StateValue, SelectionValue
 from concert.gui.controller import ParameterController, UNREAD
-from concert.gui.editors import EditorRegistry, QuantityEditor
+from concert.gui.editors import EditorRegistry
+from concert.gui.limits import LimitsWidget
+from concert.gui.lifecycle import AsyncOwner
 from concert.gui.style import apply_style, set_status
 from concert.gui.refresh import RefreshScheduler, PanelLifecycle, interval_seconds
 from concert.quantities import q
 
 
-class ParameterizableWidget(QScrollArea):
+class ParameterizableWidget(QScrollArea, AsyncOwner):
     """Present parameters with optional grouping and quantity-based refresh settings.
 
     ``parameter_options`` overrides row settings by name. ``groups`` maps titles
@@ -28,10 +30,11 @@ class ParameterizableWidget(QScrollArea):
     def __init__(self, parameterizable, exclude_properties=None, parent=None,
                  editors=None, registry=None, session=None, *, poll_interval=0.5 * q.s,
                  initial_read=True, refresh_when_visible=True, parameter_options=None,
-                 groups=None, order=None):
+                 groups=None, order=None, read_timeout=None, metadata_timeout=None):
         if not isinstance(parameterizable, Parameterizable):
             raise TypeError('Only Parameterizables can be wrapped')
         super().__init__(parent)
+        AsyncOwner.__init__(self)
         self.setObjectName('concertParameters')
         self.setMinimumWidth(320)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -75,7 +78,8 @@ class ParameterizableWidget(QScrollArea):
                            QuantityWidget if isinstance(param, QuantityValue) else
                            StateWidget if isinstance(param, StateValue) else ParameterWidget)
             options = dict(poll_interval=poll_interval, initial_read=initial_read,
-                           refresh_when_visible=refresh_when_visible)
+                           refresh_when_visible=refresh_when_visible,
+                           read_timeout=read_timeout, metadata_timeout=metadata_timeout)
             options.update((parameter_options or {}).get(name, {}))
             row = widget_type(param, content, registry.create(param, (editors or {}).get(name)),
                               scheduler=self._scheduler, **options)
@@ -100,8 +104,9 @@ class ParameterizableWidget(QScrollArea):
         self._layout.insertWidget(self._layout.count() - 1, widget)
 
     async def refresh(self):
+        self.owning_loop()
         await asyncio.gather(*(row.read() for row in tuple(self.params.values())
-                                if row.is_value_visible() and row._param.readable))
+                               if row.is_value_visible() and row._param.readable))
 
     def _update_visibility(self):
         for row in tuple(self.params.values()):
@@ -118,11 +123,20 @@ class ParameterizableWidget(QScrollArea):
         super().closeEvent(event)
 
     async def shutdown(self):
+        await AsyncOwner.shutdown(self)
+
+    async def _shutdown(self):
         self._scheduler.stop()
-        await asyncio.gather(*(row.shutdown() for row in tuple(self.params.values())))
-        if self._detach_session is not None:
-            self._detach_session()
-            self._detach_session = None
+        try:
+            results = await asyncio.gather(*(row.shutdown() for row in tuple(self.params.values())),
+                                           return_exceptions=True)
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
+        finally:
+            if self._detach_session is not None:
+                self._detach_session()
+                self._detach_session = None
 
     def event(self, event):
         if event.type() == QEvent.Type.DeferredDelete and hasattr(self, '_scheduler'):
@@ -134,11 +148,12 @@ class ParameterizableWidget(QScrollArea):
                 # those operations finish, or let the session wait for them.
                 controllers = [row.controller for row in self.params.values()]
                 detach = self._detach_session
+
                 async def finish():
                     await asyncio.gather(*(controller.shutdown() for controller in controllers))
                     detach()
                 try:
-                    asyncio.get_running_loop().create_task(finish())
+                    self._cleanup_task = asyncio.get_running_loop().create_task(finish())
                 except RuntimeError:
                     pass
                 self._detach_session = None
@@ -155,13 +170,16 @@ class ParameterWidget(QWidget):
     getter_error = pyqtSignal(Exception)
 
     def __init__(self, param, parent=None, editor=None, *, scheduler=None,
-                 poll_interval=0.5 * q.s, initial_read=True, refresh_when_visible=True):
+                 poll_interval=0.5 * q.s, initial_read=True, refresh_when_visible=True,
+                 read_timeout=None, metadata_timeout=None):
         super().__init__(parent)
         self.setObjectName('concertParameterRow')
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         apply_style(self)
-        self.controller = ParameterController(param)
+        self.controller = ParameterController(
+            param, None if read_timeout is None else interval_seconds(read_timeout),
+            None if metadata_timeout is None else interval_seconds(metadata_timeout))
         self.editor = editor or EditorRegistry().create(param)
         self._param = param
         self.polling = False
@@ -171,6 +189,7 @@ class ParameterWidget(QWidget):
         self._displaying = False
         self._next_poll = 0
         self._explicit_read = 0
+        self._type_conflict = False
         self.name_label = QLabel(param.name.replace('_', ' ').capitalize())
         self.name_label.setObjectName('concertName')
         self.name_label.setAccessibleName(param.name)
@@ -186,56 +205,14 @@ class ParameterWidget(QWidget):
         self.actual_label = QLabel()
         self.actual_label.setObjectName('concertTarget')
         self.actual_label.hide()
-        self.limits_label = QLabel()
-        self.limits_label.setObjectName('concertTarget')
-        self.limits_label.setWordWrap(True)
-        self.limits_label.hide()
-        self._limit_dirty = set()
-        self.limit_editors = {}
-        self.limit_buttons = {}
-        self.limits_toggle = QToolButton()
-        self.limits_toggle.setText('Limits')
-        self.limits_toggle.setCheckable(True)
-        self.limits_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self.limits_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.limits_toggle.setAccessibleName(f'Expand limits: {param.name}')
-        self.limits_panel = QWidget()
-        limits_layout = QVBoxLayout(self.limits_panel)
-        limits_layout.setContentsMargins(0, 0, 0, 0)
-        limits_layout.addWidget(self.limits_label)
-        if isinstance(param, QuantityValue):
-            for name in ('lower', 'upper'):
-                editor = QuantityEditor(param)
-                # Limits can be edited even for a read-only value.
-                if not isinstance(editor.widget, QLineEdit):
-                    editor.widget = QLineEdit()
-                editor.widget.setObjectName('concertEditor')
-                editor.widget.setPlaceholderText('Unbounded (empty)')
-                editor.widget.setAccessibleName(f'User {name} limit: {param.name}')
-                editor.widget.textChanged.connect(lambda _text, name=name: self._limit_dirty.add(name))
-                button = QPushButton('Apply')
-                button.setObjectName('concertAction')
-                button.setAccessibleName(f'Apply {name} limit: {param.name}')
-                button.clicked.connect(lambda _checked=False, name=name: self.request_limit(name))
-                line = QHBoxLayout()
-                line.addWidget(QLabel(f'User {name}'))
-                line.addWidget(editor.widget, 1)
-                line.addWidget(QLabel(format(param.unit, '~')))
-                line.addWidget(button)
-                limits_layout.addLayout(line)
-                self.limit_editors[name] = editor
-                self.limit_buttons[name] = button
-            note = QLabel('Empty removes the user bound. External limits remain enforced.')
-            note.setObjectName('concertTarget')
-            note.setWordWrap(True)
-            limits_layout.addWidget(note)
-            self.limits_reset = QPushButton('Reset limit edits')
-            self.limits_reset.setObjectName('concertAction')
-            self.limits_reset.clicked.connect(self.reset_limits)
-            limits_layout.addWidget(self.limits_reset)
-        self.limits_panel.hide()
-        self.limits_toggle.setVisible(isinstance(param, QuantityValue))
-        self.limits_toggle.toggled.connect(self._toggle_limits)
+        self.limits = LimitsWidget(param, self.request_limit, self) if isinstance(param, QuantityValue) else None
+        if self.limits is not None:
+            self.limits_label = self.limits.label
+            self.limits_panel = self.limits.panel
+            self.limits_toggle = self.limits.toggle
+            self.limit_editors = self.limits.editors
+            self.limit_buttons = self.limits.buttons
+            self._limit_dirty = self.limits.dirty
         self.metadata_label = QLabel()
         self.metadata_label.setObjectName('concertTarget')
         self.metadata_label.setWordWrap(True)
@@ -280,8 +257,8 @@ class ParameterWidget(QWidget):
         self._layout.addLayout(self._editor_layout)
         self._layout.addWidget(self.target_label)
         self._layout.addWidget(self.actual_label)
-        self._layout.addWidget(self.limits_toggle)
-        self._layout.addWidget(self.limits_panel)
+        if self.limits is not None:
+            self._layout.addWidget(self.limits)
         self._layout.addWidget(self.metadata_label)
         self._layout.addWidget(self.error_label)
         self._prepare_editor()
@@ -385,34 +362,17 @@ class ParameterWidget(QWidget):
         if self.controller.value is not UNREAD:
             self._display_value(self.controller.value)
             self.dirty = False
+            self._type_conflict = False
             self._update_controls()
 
-    def _toggle_limits(self, expanded):
-        self.limits_panel.setVisible(expanded)
-        self.limits_toggle.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
-
     def reset_limits(self):
-        self._limit_dirty.clear()
-        self._display_limits()
-
-    def _display_limits(self):
-        for name, editor in self.limit_editors.items():
-            if name in self._limit_dirty:
-                continue
-            value = self.controller.limits.get(name + '_user', UNREAD)
-            blocked = editor.widget.blockSignals(True)
-            try:
-                editor.widget.setText('' if value is UNREAD or value is None else
-                                      str(value.to(self._param.unit).magnitude))
-            finally:
-                editor.widget.blockSignals(blocked)
+        self.limits.reset()
 
     def request_limit(self, name):
         if self.controller.busy or self.controller.closed:
             return
         try:
-            editor = self.limit_editors[name]
-            value = editor.parse() if editor.widget.text().strip() else None
+            value = self.limits.parse(name)
             self.controller.request('limits', (name, value))
             self._limit_dirty.add(name)
         except (ValueError, TypeError, RuntimeError) as error:
@@ -429,7 +389,7 @@ class ParameterWidget(QWidget):
         controller = self.controller
         enabled = not (controller.busy or controller.closed)
         locked = self._param.locked
-        editable = enabled and not locked and self.editor.editable
+        editable = enabled and not locked and self.editor.editable and not self._type_conflict
         self.read_button.setEnabled(enabled and self._param.readable)
         self.write_button.setEnabled(editable)
         # Keep input/focus usable during automatic reads; Apply remains serialized.
@@ -437,16 +397,12 @@ class ParameterWidget(QWidget):
                               and not (controller.busy and controller.operation == 'write'))
         self.reset_button.setEnabled(enabled and self.dirty and controller.value is not UNREAD)
         self.reset_button.setVisible(self._param.writable)
-        if self.limit_editors:
-            limits_enabled = enabled and not self._param.limits_locked
-            for name, editor in self.limit_editors.items():
-                editor.widget.setEnabled(limits_enabled)
-                self.limit_buttons[name].setEnabled(limits_enabled)
-                self.limit_buttons[name].setToolTip('Limits are locked' if self._param.limits_locked
-                                                     else 'Set user limit (does not move the device)')
+        if self.limits is not None:
+            self.limits.update_controls(enabled)
         self.write_button.setVisible(self._param.writable)
         reason = ('Closed' if controller.closed else 'Operation pending' if controller.busy else
                   'Parameter is locked' if locked else
+                  'Observed type changed; Reset before applying' if self._type_conflict else
                   'Read-only or unsupported editor' if not self.editor.editable else 'Write value')
         self.write_button.setToolTip(reason)
         if not controller.busy and not self.error_label.text():
@@ -477,31 +433,21 @@ class ParameterWidget(QWidget):
             set_status(self.status_label, text, 'active')
             if controller.operation != 'limits':
                 (self.setter_started if writing else self.getter_started).emit()
-        elif event in ('value', 'limits'):
+        elif event in ('value', 'limits', 'metadata'):
             if event == 'limits':
                 self._limit_dirty.discard(controller.updated_limit)
             if event == 'value' and not self.dirty:
                 self._display_value(controller.value)
+            elif event == 'value' and hasattr(self.editor, 'accepts_observed'):
+                self._type_conflict = not self.editor.accepts_observed(controller.value)
             if controller.value is not UNREAD:
                 self.actual_label.setText(f'Observed: {controller.value}')
                 self.actual_label.setVisible(self._param.writable)
             self.target_label.setText('' if controller.target is UNREAD else f'Target: {controller.target}')
             self.target_label.setVisible(controller.target is not UNREAD)
             self.unit_label.setToolTip(f'Limits: {controller.lower} … {controller.upper}')
-            if isinstance(self._param, QuantityValue):
-                lines = []
-                for title, suffix in (('Effective limits', ''), ('User limits', '_user'),
-                                      ('External limits', '_external')):
-                    lower = controller.limits.get('lower' + suffix, UNREAD)
-                    upper = controller.limits.get('upper' + suffix, UNREAD)
-                    def bound(value):
-                        return ('Unavailable' if value is UNREAD else 'Unbounded' if value is None
-                                else format(value, '~'))
-                    lines.append(f'{title}: {bound(lower)} … {bound(upper)}')
-                lines.append('Limits locked' if self._param.limits_locked else 'Limits unlocked')
-                self.limits_label.setText('\n'.join(lines))
-                self.limits_label.show()
-                self._display_limits()
+            if self.limits is not None:
+                self.limits.display(controller.limits)
             self.metadata_label.setText('' if controller.metadata_error is None else
                                         f'Metadata unavailable: {controller.metadata_error}')
             self.metadata_label.setVisible(controller.metadata_error is not None)
@@ -549,7 +495,7 @@ class ParameterWidget(QWidget):
             return
 
     def request_write(self):
-        if self.controller.busy or self.controller.closed:
+        if self.controller.busy or self.controller.closed or self._type_conflict:
             return
         try:
             self.controller.request('write', self.editor.parse())
@@ -569,7 +515,7 @@ class ParameterWidget(QWidget):
             self._update_controls()
 
     async def write(self):
-        if self.controller.busy or self.controller.closed:
+        if self.controller.busy or self.controller.closed or self._type_conflict:
             return
         try:
             await self.controller.write(self.editor.parse())
