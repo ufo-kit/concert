@@ -659,7 +659,11 @@ class PyQtGraphViewer(ImageViewerBase):
                         if reply_id == request_id:
                             return position
 
-        return await asyncio.wait_for(query(), timeout=timeout)
+        try:
+            return await asyncio.wait_for(query(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            # asyncio.TimeoutError only became an alias of TimeoutError in Python 3.11.
+            raise TimeoutError('No z-position response received') from exc
 
     @background
     async def get_z_index(self, timeout=None):

@@ -13,6 +13,28 @@ from concert.quantities import q
 from concert.base import QuantityValue, WriteAccessError, UnitError
 
 
+async def _get_queue_item(queue, timeout=5):
+    """Wait for feeder-thread delivery without blocking the test's asyncio loop."""
+    async def receive():
+        while True:
+            try:
+                return queue.get_nowait()
+            except Empty:
+                await asyncio.sleep(0.01)
+
+    return await asyncio.wait_for(receive(), timeout=timeout)
+
+
+def _import_pyqtgraph():
+    # pytest 9 no longer skips ImportError from inside an installed optional package
+    # unless explicitly requested. Catch it here for compatibility with older pytest too.
+    try:
+        import pyqtgraph
+    except ImportError as exc:
+        pytest.skip(f'PyQtGraph and a working Qt binding are required: {exc}')
+    return pyqtgraph
+
+
 class TestViewerCommands(TestCase):
     async def asyncSetUp(self):
         self.viewer = await PyQtGraphViewer()
@@ -85,12 +107,7 @@ class TestViewerCommands(TestCase):
 
         async def respond():
             for position in ((3, 16.), (4, 18.), (5, 20.)):
-                while True:
-                    try:
-                        command, request_id = self.viewer._queue.get_nowait()
-                        break
-                    except Empty:
-                        await asyncio.sleep(0.01)
+                command, request_id = await _get_queue_item(self.viewer._queue)
                 self.assertEqual(command, 'get-z-position')
                 self.viewer._z_reply_queue.put((request_id, position))
 
@@ -102,30 +119,26 @@ class TestViewerCommands(TestCase):
             await responder
         finally:
             responder.cancel()
+            await asyncio.gather(responder, return_exceptions=True)
 
     async def test_z_query_timeout_cancellation_and_concurrency(self):
         self.viewer._proc = Mock()
         self.viewer._proc.is_alive.return_value = True
         with self.assertRaises(TimeoutError):
             await self.viewer.get_z_position(timeout=0.02)
-        old_command, old_id = self.viewer._queue.get(timeout=1)
+        old_command, old_id = await _get_queue_item(self.viewer._queue)
         self.assertEqual(old_command, 'get-z-position')
         task = self.viewer.get_z_position()
-        await asyncio.sleep(0.02)
+        # Synchronize on the actual request, not a sleep that assumes CI scheduling speed.
+        await _get_queue_item(self.viewer._queue)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-        self.viewer._queue.get(timeout=1)
         self.viewer._z_reply_queue.put((old_id, (-1, -1)))
 
         async def respond():
             for index in (1, 2):
-                while True:
-                    try:
-                        _command, request_id = self.viewer._queue.get_nowait()
-                        break
-                    except Empty:
-                        await asyncio.sleep(0.01)
+                _command, request_id = await _get_queue_item(self.viewer._queue)
                 self.viewer._z_reply_queue.put((request_id, (index, index * 10)))
 
         responder = asyncio.create_task(respond())
@@ -136,6 +149,23 @@ class TestViewerCommands(TestCase):
             await responder
         finally:
             responder.cancel()
+            await asyncio.gather(responder, return_exceptions=True)
+
+    async def test_python310_timeout_is_normalized(self):
+        self.viewer._proc = Mock()
+        self.viewer._proc.is_alive.return_value = True
+
+        class LegacyAsyncioTimeoutError(Exception):
+            pass
+
+        async def wait_for_timeout(coroutine, timeout):
+            coroutine.close()
+            raise LegacyAsyncioTimeoutError()
+
+        with patch('concert.ext.viewers.asyncio.TimeoutError', LegacyAsyncioTimeoutError), \
+                patch('concert.ext.viewers.asyncio.wait_for', wait_for_timeout):
+            with self.assertRaises(TimeoutError):
+                await self.viewer.get_z_position()
 
     async def test_concert_parameters_and_quantity_units(self):
         viewer = self.viewer
@@ -182,7 +212,7 @@ class TestViewerCommands(TestCase):
 @pytest.fixture
 def updater(monkeypatch):
     monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
-    pg = pytest.importorskip('pyqtgraph')
+    pg = _import_pyqtgraph()
     try:
         app = pg.mkQApp()
     except ImportError:
@@ -383,7 +413,7 @@ def _spawn_mouse_sender(queue, motion_queue, z_queue):
 
 
 def test_spawn_return_channel():
-    pytest.importorskip('pyqtgraph')
+    _import_pyqtgraph()
     ctx = mp.get_context('spawn')
     queue, motion_queue, z_queue = ctx.Queue(), ctx.Queue(maxsize=1), ctx.Queue()
     process = ctx.Process(target=_spawn_mouse_sender, args=(queue, motion_queue, z_queue))
