@@ -92,6 +92,15 @@ quantities (not unitless milliseconds)::
         parameter_options={'position': {'poll_interval': 1 * q.s}},
         groups={'Motion': ['position']}, order=['state'])
 
+Read ages and other idle presentation updates run once a second rather than
+on every scheduler tick. Optional ``read_timeout`` and ``metadata_timeout``
+accept positive time quantities, both panel-wide and in ``parameter_options``.
+The default is no deadline. Actual values are published immediately, before
+optional metadata finishes; metadata has its own update and error state.
+Timeout handling cancels the read and waits for cancellation cleanup, which can
+take longer than the deadline for executor-backed devices. A timeout is not
+proof that hardware has stopped. Submitted writes have no automatic timeout.
+
 ``initial_read=False`` disables initialization reads. ``refresh_when_visible``
 controls refreshing an already-read value when it reappears; enabled polling
 always resumes on visibility. ``parameter_options`` can override all three
@@ -139,12 +148,18 @@ removes that user bound. External limits remain read-only and enforced. Locked
 limits disable editing. Changes do not move the device or reset its read age.
 Unsaved limit edits survive refreshes; Reset limit edits restores the last read
 bounds. Absent bounds are marked Unbounded and failed metadata Unavailable.
+Unavailable bound fields cannot be applied unchanged; the operator must enter
+an explicit edit first. This prevents failed metadata reads from accidentally
+removing a user limit.
 
 Unsaved input is marked Edited and never overwritten by refreshes. Observed
 values and targets continue updating independently. Reset restores the latest
 observed value, and a successful Apply clears the edit marker. Polling does not
 prevent editing; pending writes remain serialized. Optional metadata failures
 are separate from actual-value failures and do not invalidate a successful read.
+If a generic parameter changes type while its editor is dirty, Apply is disabled
+until Reset loads the new type. Observer/presentation failures are logged
+separately and cannot change a successful device operation into a failure.
 
 Applications can connect ``widget.operation_failed`` to a handler accepting
 ``(parameter_name, operation, exception)``. Operations are ``read``, ``write``,
@@ -169,6 +184,14 @@ a Concert hardware task and survives the normal background-abort shortcut.
 Panel shutdown stops its scheduler, waits for writes and detaches it from the
 session. ``session.register(resource)`` also returns a callback for explicitly
 detaching a resource after shutdown.
+Shutdown is idempotent and independently owned: cancelling a caller waiting for
+shutdown does not cancel submitted writes or the underlying cleanup. Await
+shutdown again before closing the loop. Controllers and sessions bind to their
+first event loop and reject reuse from a different loop; do not construct devices
+with one ``asyncio.run`` call and then operate them from another.
+
+The standalone demonstration uses temporary acquisition storage and reports
+experiment failures inline. Initialization failures also shut down the session.
 
 Interactive alignment
 ~~~~~~~~~~~~~~~~~~~~~
