@@ -178,9 +178,9 @@ def rotation_axis(tips):
         raise ValueError("Sample off-centering too small, enlarge rotation radius.")
 
     a_matrix = np.empty((len(x_ind), 6), dtype=float)
-    for i in range(len(x_ind)):
-        a_matrix[i] = np.array([x_ind[i] ** 2, x_ind[i] * y_ind[i],
-                                y_ind[i] ** 2, x_ind[i], y_ind[i], 1])
+    for i, (x_value, y_value) in enumerate(zip(x_ind, y_ind)):
+        a_matrix[i] = np.array([x_value ** 2, x_value * y_value,
+                                y_value ** 2, x_value, y_value, 1])
 
     v_mat = np.linalg.svd(a_matrix)[2]
     params = v_mat.T[:, -1]

@@ -112,8 +112,7 @@ class Camera(base.Camera):
 
             uca_unit = self.uca.get_unit(prop.name)
 
-            if uca_unit in units:
-                unit = units[uca_unit]
+            unit = units.get(uca_unit)
 
             if prop.flags & GObject.ParamFlags.READABLE:
                 getter = _new_getter_wrapper(prop.name, unit)
@@ -319,7 +318,7 @@ def _construct_ucad_error(message):
             f"Invalid reply from ucad: expected {reply_size} bytes, got {len(message)}"
         )
 
-    msg_type, occurred, domain, code, message = struct.unpack(reply_format, message)
+    _, occurred, _, _, message = struct.unpack(reply_format, message)
     if occurred:
         raise UcaNetError(message.decode().strip('\x00'))
 

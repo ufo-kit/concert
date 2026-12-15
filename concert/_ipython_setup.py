@@ -34,7 +34,6 @@ def _handler(_shell, _etype, evalue, _traceback_, tb_offset=None):
         print('KeyboardInterrupt')
     else:
         print(f"Sorry, {str(evalue)}")
-    return None
 
 
 def _abort_all_awaiting(event):

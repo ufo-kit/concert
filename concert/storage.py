@@ -353,7 +353,7 @@ class DummyWalker(Walker):
 
         async def _append_paths() -> None:
             i = 0
-            async for item in producer:
+            async for _ in producer:
                 self._paths.add(os.path.join(path, str(i)))
                 i += 1
         return await _append_paths()

@@ -59,6 +59,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     # and dynamically generate Tango attributes. The actual per-instance _args is
     # created in init_device().
     _temp_args = LocalGeneralBackprojectArgs()
+    arg = dtype = settings = None
 
     for arg, settings in _temp_args.parameters.items():
         dtype = settings.get('type')
@@ -104,7 +105,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
         # Set available GPU nodes on the instance-level args object
         from gi.repository import Ufo
         res = Ufo.Resources()
-        self._args.gpus = [i for i in range(len(res.get_gpu_nodes()))]
+        self._args.gpus = list(range(len(res.get_gpu_nodes())))
 
         self._manager = await GeneralBackprojectManager(
             args=self._args,
@@ -169,11 +170,12 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
         else:
             await self._process_stream(self._manager.backproject(self._receiver.subscribe()))
         if slice_directory:
-            f = self._walker.write_sequence(name=slice_directory)
+            write_task = self._walker.write_sequence(name=slice_directory)
             for image in self._manager.volume:
                 await self._sender.send_image(image)
             # Poison pill
             await self._sender.send_image(None)
+            await write_task
 
     @DebugIt(show_args=True)
     @command(dtype_in=str)
@@ -187,8 +189,8 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
 
     @DebugIt()
     async def write_find_parameter_args(self, args):
-        name, blob = args
-        self._find_args = dict([(arg["name"], arg["value"]) for arg in blob])
+        _name, blob = args
+        self._find_args = {arg["name"]: arg["value"] for arg in blob}
         self.debug_stream("find arguemnts: %s", self._find_args)
 
     @DebugIt(show_ret=True)

@@ -196,7 +196,7 @@ async def acquire_frames_360(camera, rotation_motor, num_frames, shutter=None, f
                 await camera.trigger()
                 flat = (await camera.grab())[y_0:y_1]
                 await flat_motor.set_position(radio_position)
-            for i in range(num_frames):
+            for _ in range(num_frames):
                 await rotation_motor.move(2 * np.pi / num_frames * q.rad)
                 await camera.trigger()
                 frame = (await camera.grab())[y_0:y_1].astype(float)

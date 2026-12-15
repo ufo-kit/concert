@@ -72,7 +72,7 @@ class ImagingExperiment(Experiment):
     async def _produce_images(self, num, mean=128, std=10):
         if self.camera:
             async with self.camera.recording():
-                for i in wrap_iterable(list(range(num))):
+                for _ in wrap_iterable(list(range(num))):
                     yield await self.camera.grab()
 
         else:
@@ -87,7 +87,7 @@ class ImagingExperiment(Experiment):
                 make_image = make_const_image if self.random == 'off' else make_random_image
                 image = await run_in_executor(make_image)
 
-            for i in wrap_iterable(list(range(num))):
+            for _ in wrap_iterable(list(range(num))):
                 if self.random == 'multi':
                     image = await run_in_executor(make_random_image)
                 yield image
@@ -167,7 +167,7 @@ class ImagingFileExperiment(Experiment):
     async def _produce_images(self, pattern, num):
         await self.camera.set_pattern(pattern)
         async with self.camera.recording():
-            for i in wrap_iterable(list(range(num))):
+            for _ in wrap_iterable(list(range(num))):
                 yield await self.camera.grab()
 
     @local

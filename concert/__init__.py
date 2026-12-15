@@ -16,7 +16,7 @@ def require(version):
     higher than the installed version, a RuntimeError is raised.
     """
     def get_triple(v):
-        return tuple([int(x) for x in get_canonical_version(v).split('.')])
+        return tuple(int(x) for x in get_canonical_version(v).split('.'))
 
     current_triple = get_triple(__version__)
     required_triple = get_triple(version)

@@ -293,7 +293,7 @@ class LocalGeneralBackprojectArgs(GeneralBackprojectArgs):
         return getattr(self, arg)
 
     async def get_parameters(self):
-        return tuple([(key, self.parameters[key]["help"]) for key in self.parameters])
+        return tuple((key, self.parameters[key]["help"]) for key in self.parameters)
 
 
 class GeneralBackproject(InjectProcess):
@@ -335,8 +335,7 @@ class GeneralBackproject(InjectProcess):
         gpu = scheduler.get_resources().get_gpu_nodes()[gpu_index]
 
         self.args = copy.deepcopy(args)
-        x_region, y_region, z_region = get_reconstruction_regions(self.args, store=True,
-                                                                  dtype=float)
+        x_region, y_region, _ = get_reconstruction_regions(self.args, store=True, dtype=float)
         set_projection_filter_scale(self.args)
         if region is not None:
             self.args.region = region
@@ -565,7 +564,7 @@ class GeneralBackprojectManager(Parameterizable):
             self._regions = self.regions
         offset = 0
         for batch in self._regions:
-            for i, region in batch:
+            for _, region in batch:
                 if len(self._resources) < len(batch):
                     self._resources.append(Ufo.Resources())
                 offset += len(np.arange(*region))
@@ -700,10 +699,10 @@ class GeneralBackprojectManager(Parameterizable):
             # first slice offset
             offset = 0
             for i in range(batch_index):
-                for j, region in self._regions[i]:
+                for _, region in self._regions[i]:
                     offset += len(np.arange(*region))
             batch = self._regions[batch_index]
-            offset += sum([len(np.arange(*reg)) for j, reg in batch[:region_index]])
+            offset += sum(len(np.arange(*reg)) for _, reg in batch[:region_index])
 
             gpu_index, region = self._regions[batch_index][region_index]
             bp = GeneralBackproject(self.args,
@@ -747,9 +746,9 @@ class GeneralBackprojectManager(Parameterizable):
         LOG.debug('Reconstructing %d batches: %s', len(self._regions), self._regions)
         try:
             self._state_value = 'running'
-            for batch_index in range(len(self._regions)):
+            for batch_index, batch in enumerate(self._regions):
                 coros = []
-                for region_index in range(len(self._regions[batch_index])):
+                for region_index in range(len(batch)):
                     coros.append(start_one(batch_index, region_index))
                 await asyncio.gather(*coros)
         finally:

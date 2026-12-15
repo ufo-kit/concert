@@ -28,7 +28,7 @@ async def frames(num_frames, camera, callback=None):
 
     try:
         async with camera.recording():
-            for i in range(num_frames):
+            for _ in range(num_frames):
                 await camera.trigger()
                 yield await camera.grab()
                 if callback:
@@ -92,7 +92,7 @@ class LocalAutoDAQMixin:
         """
         await self._camera.set_trigger_source("AUTO")
         async with self._camera.recording():
-            for i in range(int(number)):
+            for _ in range(int(number)):
                 yield await self._camera.grab()
 
     @local

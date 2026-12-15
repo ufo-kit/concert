@@ -46,12 +46,11 @@ class ClosedLoop(object):
         """
         await self.initialize()
 
-        for i in range(max_iterations):
+        for _ in range(max_iterations):
             await self.measure()
             if await self.compare():
                 return True
-            else:
-                await self.control()
+            await self.control()
 
         return False
 

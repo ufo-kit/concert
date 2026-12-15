@@ -639,11 +639,10 @@ class ShowCommand(SubCommand):
             except ImportError as exception:
                 print(f"Cannot import {session}: {exception}")
         else:
-            sessions = cs.get_existing()
             print("Available sessions:")
 
-            for session in sessions:
-                print(f"  {session}")
+            for existing_session in cs.get_existing():
+                print(f"  {existing_session}")
 
 
 class MoveCommand(SubCommand):
@@ -731,7 +730,7 @@ class ImportCommand(SubCommand):
         cmd = f'git clone --quiet {url} {path}'
         proc = subprocess.Popen(cmd.split(), stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
-        out, err = proc.communicate()
+        proc.communicate()
 
         if proc.returncode != 0:
             sys.exit(f"Could not clone {url}.")
@@ -1074,7 +1073,7 @@ class BroadcastCommand(SubCommand):
         async def amain():
             try:
                 await server.serve()
-            except BaseException as e:
+            except BaseException:
                 await server.shutdown()
                 raise
 

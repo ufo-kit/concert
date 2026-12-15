@@ -243,7 +243,7 @@ def _vectorize(scalar, coordinate):
     *coordinate* as x, y or z.
     """
     vector = np.zeros(3, dtype=float)
-    translate = dict(x=0, y=1, z=2)
+    translate = {'x': 0, 'y': 1, 'z': 2}
     vector[translate[coordinate]] = scalar.magnitude
 
     return q.Quantity(vector, scalar.units)

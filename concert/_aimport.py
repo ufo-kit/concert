@@ -44,7 +44,7 @@ def eval_source(source: bytes, module_dict: dict, filename: str = ''):
     loop runs are attempted.
     """
     def _is_import(node):
-        return isinstance(node, ast.Import) or isinstance(node, ast.ImportFrom)
+        return isinstance(node, (ast.Import, ast.ImportFrom))
 
     def _eval_submodule(start, stop):
         # Make an empty tree and fill it with a portion of *nodes* from the *module* tree

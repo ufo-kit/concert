@@ -144,13 +144,6 @@ async def zmq_receive_image(socket):
     msg = await socket.recv(copy=False)
     array = np.frombuffer(msg, dtype=metadata['dtype']).reshape(metadata['shape'])
 
-    mirror = False
-    rotate = 0
-    if 'mirror' in metadata:
-        mirror = metadata['mirror']
-    if 'rotate' in metadata:
-        rotate = metadata['rotate']
-
     array = ImageWithMetadata(array, metadata=metadata).convert()
 
     return (metadata, array)
@@ -332,8 +325,7 @@ class ZmqSender(ZmqBase):
             if await self.is_consumer_available():
                 await zmq_send_image(self._socket, image)
                 break
-            else:
-                num_tries += 1
+            num_tries += 1
 
             if timeout and time.perf_counter() - st > timeout:
                 raise TimeoutError("Sending timeout exceeded")
@@ -424,7 +416,6 @@ class ZmqReceiver(ZmqBase):
     async def subscribe(self, return_metadata=False):
         """Receive images."""
         i = 0
-        finished = False
 
         try:
             while True:
@@ -439,9 +430,8 @@ class ZmqReceiver(ZmqBase):
                     )
                     self._request_stop = False
                     break
-                else:
-                    LOG.log(PERFDEBUG, 'i=%d', i + 1)
-                    yield (metadata, image) if return_metadata else image
+                LOG.log(PERFDEBUG, 'i=%d', i + 1)
+                yield (metadata, image) if return_metadata else image
                 i += 1
         except BaseException as e:
             LOG.debug(

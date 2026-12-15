@@ -213,5 +213,5 @@ class BufferedCamera(Camera, base.BufferedMixin):
         pass
 
     async def _readout_real(self):
-        for i in range(3):
+        for _ in range(3):
             yield await self.grab()

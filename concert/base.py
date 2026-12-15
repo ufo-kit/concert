@@ -1260,33 +1260,6 @@ class AsyncType(abc.ABCMeta):
                 # If binding fails, pass through original args/kwargs to let __ainit__
                 # produce its own error message.
                 bound_args = None
-                # Create a signature without 'self' for binding user-provided arguments.
-                non_self_params = [
-                    param for name, param in sig.parameters.items() if name != 'self'
-                ]
-                non_self_sig = inspect.Signature(non_self_params)
-                bound = non_self_sig.bind_partial(*args, **kwargs)
-                # Unwrap VAR_KEYWORD arguments (extra kwargs are wrapped in a dict).
-                # Reject VAR_POSITIONAL arguments to enforce keyword-only policy.
-                bound_args = {}
-                for name, value in bound.arguments.items():
-                    param = non_self_sig.parameters[name]
-                    if param.kind == inspect.Parameter.VAR_POSITIONAL:
-                        raise TypeError(
-                            f"{cls.__name__}.__ainit__() does not accept positional arguments, "
-                            f"only keyword arguments. Got {len(value)} positional argument(s)."
-                        )
-                    elif param.kind == inspect.Parameter.VAR_KEYWORD:
-                        bound_args.update(value)
-                    else:
-                        bound_args[name] = value
-            except TypeError as e:
-                # If binding fails or VAR_POSITIONAL is used, raise an error
-                if "does not accept positional arguments" in str(e):
-                    raise
-                # If binding fails, pass through original args/kwargs to let __ainit__
-                # produce its own error message.
-                bound_args = None
         # Create the instance using __new__ (positional args may be needed for custom __new__).
         obj = cls.__new__(cls, *args, **kwargs)
 

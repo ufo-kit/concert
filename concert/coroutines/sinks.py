@@ -37,7 +37,7 @@ async def null(producer):
     A black-hole.
     """
     try:
-        async for item in producer:
+        async for _ in producer:
             pass
     except asyncio.CancelledError:
         LOG.log(AIODEBUG, 'null cancelled')
@@ -52,7 +52,7 @@ async def count(producer):
     Count number of produced items.
     """
     i = 0
-    async for item in producer:
+    async for _ in producer:
         i += 1
 
     return i

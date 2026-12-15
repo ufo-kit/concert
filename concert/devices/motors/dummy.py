@@ -71,7 +71,7 @@ class _PositionMixin(Parameterizable):
     async def _get_state(self):
         if self._moving:
             return 'moving'
-        if self._position > self._lower_hard_limit and self._position < self._upper_hard_limit:
+        if self._lower_hard_limit < self._position < self._upper_hard_limit:
             return 'standby'
         return 'hard-limit'
 
