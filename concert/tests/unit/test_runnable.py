@@ -1,11 +1,14 @@
 import asyncio
 import json
+import os
 import tempfile
 import unittest
 
-from concert.base import RunnableParameterizable, StateError, TransitionNotAllowed
+from concert.base import Parameter, Parameterizable, Quantity, RunnableParameterizable, Selection, \
+    StateError, TransitionNotAllowed
 from concert.coroutines.base import background
 from concert.experiments.base import Acquisition, local
+from concert.quantities import q
 from concert.runnable import ManagedRunnable
 from concert.storage import DirectoryWalker
 
@@ -182,3 +185,169 @@ class TestManagedRunnableLifecycle(unittest.IsolatedAsyncioTestCase):
                     await runnable.run()
 
                 self.assertEqual(await runnable.get_state(), "error")
+
+
+class LoadableRunnable(ManagedRunnable):
+    num = Parameter()
+    enabled = Parameter()
+    label = Parameter()
+    distance = Quantity(q.mm)
+    choice = Selection(['alpha', 'beta'])
+    read_only = Parameter()
+
+    async def __ainit__(self, **kwargs):
+        self._num = 1
+        self._enabled = False
+        self._label = "initial"
+        self._distance = 2 * q.mm
+        self._choice = "alpha"
+        await super().__ainit__(**kwargs)
+
+    async def _get_num(self):
+        return self._num
+
+    async def _set_num(self, value):
+        self._num = value
+
+    async def _get_enabled(self):
+        return self._enabled
+
+    async def _set_enabled(self, value):
+        self._enabled = value
+
+    async def _get_label(self):
+        return self._label
+
+    async def _set_label(self, value):
+        self._label = value
+
+    async def _get_distance(self):
+        return self._distance
+
+    async def _set_distance(self, value):
+        self._distance = value
+
+    async def _get_choice(self):
+        return self._choice
+
+    async def _set_choice(self, value):
+        self._choice = value
+
+    async def _get_read_only(self):
+        return "fixed"
+
+    @background
+    async def _run(self):
+        pass
+
+
+class LoadableDevice(Parameterizable):
+    position = Quantity(q.mm)
+    mode = Selection(['fast', 'slow'])
+
+    async def __ainit__(self, **kwargs):
+        self._position = 5 * q.mm
+        self._mode = "fast"
+        await super().__ainit__(**kwargs)
+
+    async def _get_position(self):
+        return self._position
+
+    async def _set_position(self, value):
+        self._position = value
+
+    async def _get_mode(self):
+        return self._mode
+
+    async def _set_mode(self, value):
+        self._mode = value
+
+
+class TestLoadParameters(unittest.IsolatedAsyncioTestCase):
+    async def test_roundtrip_from_log_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            walker = await DirectoryWalker(root=root)
+            runnable = await LoadableRunnable(walker=walker)
+            device = await LoadableDevice()
+            runnable.add_device_to_log("device", device)
+
+            await runnable.run()
+            log_path = os.path.join(root, "run_0000", "runnable_start.json")
+            self.assertTrue(os.path.exists(log_path))
+
+            await runnable.set_num(99)
+            await runnable.set_enabled(True)
+            await runnable.set_label("changed")
+            await runnable.set_distance(9 * q.mm)
+            await runnable.set_choice("beta")
+            await device.set_position(7 * q.mm)
+            await device.set_mode("slow")
+
+            await runnable.load_parameters(log_path)
+
+            self.assertEqual(await runnable.get_num(), 1)
+            self.assertEqual(await runnable.get_enabled(), False)
+            self.assertEqual(await runnable.get_label(), "initial")
+            self.assertEqual(await runnable.get_distance(), 2 * q.mm)
+            self.assertEqual(await runnable.get_choice(), "alpha")
+            self.assertEqual(await runnable.get_read_only(), "fixed")
+            self.assertEqual(await device.get_position(), 5 * q.mm)
+            self.assertEqual(await device.get_mode(), "fast")
+
+    async def test_unknown_entries_and_relative_path_are_handled(self):
+        with tempfile.TemporaryDirectory() as root:
+            walker = await DirectoryWalker(root=root)
+            runnable = await LoadableRunnable(walker=walker)
+            await walker.descend("run_0000")
+            with open(os.path.join(root, "run_0000", "snapshot.json"), "w", encoding="utf-8") as stream:
+                json.dump({
+                    "runnable": {
+                        "num": "42",
+                        "enabled": "True",
+                        "label": "loaded",
+                        "distance": "3 millimeter",
+                        "choice": "beta",
+                        "missing": "ignored",
+                        "state": "running",
+                    },
+                    "unknown_device": {"position": {"value": "1 millimeter"}},
+                }, stream)
+
+            await runnable.load_parameters("snapshot.json")
+
+            self.assertEqual(await runnable.get_num(), 42)
+            self.assertEqual(await runnable.get_enabled(), True)
+            self.assertEqual(await runnable.get_label(), "loaded")
+            self.assertEqual(await runnable.get_distance(), 3 * q.mm)
+            self.assertEqual(await runnable.get_choice(), "beta")
+
+    async def test_excluded_parameters_are_not_restored(self):
+        with tempfile.TemporaryDirectory() as root:
+            walker = await DirectoryWalker(root=root)
+            runnable = await LoadableRunnable(walker=walker)
+            other_runnable = await LoadableRunnable()
+            runnable.exclude_from_restore.append("label")
+            self.assertEqual(other_runnable.exclude_from_restore, [])
+            device = await LoadableDevice()
+            device.exclude_from_restore.append("mode")
+            runnable.add_device_to_log("device", device)
+
+            await runnable.run()
+            log_path = os.path.join(root, "run_0000", "runnable_start.json")
+
+            await runnable.set_num(99)
+            await runnable.set_label("changed")
+            await runnable.set_enabled(True)
+            await device.set_position(7 * q.mm)
+            await device.set_mode("slow")
+
+            await runnable.load_parameters(
+                log_path,
+                exclude=["num", "device.position"],
+            )
+
+            self.assertEqual(await runnable.get_num(), 99)
+            self.assertEqual(await runnable.get_label(), "changed")
+            self.assertEqual(await runnable.get_enabled(), False)
+            self.assertEqual(await device.get_position(), 7 * q.mm)
+            self.assertEqual(await device.get_mode(), "slow")

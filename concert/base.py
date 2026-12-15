@@ -1497,6 +1497,12 @@ class Parameterizable(AsyncObject, abc.ABC):
         if not hasattr(self, '_params'):
             self._params = {}
 
+        excludes = self.__dict__.get(
+            'exclude_from_restore',
+            getattr(type(self), 'exclude_from_restore', ()),
+        )
+        self.exclude_from_restore = [excludes] if isinstance(excludes, str) else list(excludes)
+
         for base in self.__class__.__mro__:
             for attr_name, attr_type in list(base.__dict__.items()):
                 if isinstance(attr_type, Parameter):
