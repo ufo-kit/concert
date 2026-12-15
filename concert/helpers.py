@@ -152,7 +152,7 @@ class _Structure:
                 f'{expected.units}, but got {given}'
             )
 
-        elif expected.units is not None:
+        if expected.units is not None:
             dim_units = expected.dimension * expected.units
             e_units = dim_units.to_base_units().units
             if not e_units == given.to_base_units().units:

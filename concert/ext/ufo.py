@@ -147,8 +147,7 @@ class InjectProcess:
             if not node:
                 if len(self.input_tasks) > 1:
                     raise ValueError('input_node cannot be None for graphs with more inputs')
-                else:
-                    node = list(self.input_tasks.keys())[0]
+                node = list(self.input_tasks.keys())[0]
             if self.ufo_buffers[node][index] is None:
                 # reverse shape from rows, cols to x, y
                 self.ufo_buffers[node][index] = Ufo.Buffer.new_with_size(array.shape[::-1], None)
