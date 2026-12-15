@@ -62,7 +62,7 @@ jobs:
         run: |
           mapfile -t files < <(git ls-files 'concert/*.py' 'concert/**/*.py' ':!:concert/tests/**' ':!:concert/ext/tifffile.py')
           python -m pylint "${files[@]}" \
-            --msg-template='{path}:{line}:{column}: {msg_id} {msg} ({symbol})' \
+            --msg-template='{path}:{line}:{column}: W {msg_id} {msg} ({symbol})' \
             --reports=no \
             --score=yes \
             --exit-zero \
@@ -75,20 +75,20 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           reviewdog \
-            -efm='%f:%l:%c: %t%n %m' \
+            -efm='%f:%l:%c: %t %m' \
             -name="Pylint (changed lines)" \
             -reporter=local \
             -filter-mode=added \
-            -fail-level=none \
+            -fail-level=error \
             -diff="git diff ${BASE_SHA}...${HEAD_SHA}" \
             < pylint.txt > pylint-changed.txt
 
           reviewdog \
-            -efm='%f:%l:%c: %t%n %m' \
+            -efm='%f:%l:%c: %t %m' \
             -name="Pylint (changed lines)" \
             -reporter=github-pr-check \
             -filter-mode=added \
-            -fail-level=none \
+            -fail-level=error \
             -diff="git diff ${BASE_SHA}...${HEAD_SHA}" \
             < pylint.txt
       - name: Write job summary
