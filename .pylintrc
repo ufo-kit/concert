@@ -1,16 +1,17 @@
 [MASTER]
 ignore=tests, concert/ext/tifffile.py
 
+load-plugins=concert.pylint.parameterizable
+
 [BASIC]
 
 # Do not cry when private methods and functions don't have docstring
-no-docstring-rgx=_[A_Za-z][A-Za-z0-9_]{2,30}$   
+no-docstring-rgx=_[A_Za-z][A-Za-z0-9_]{2,30}$
 
-[MESSAGES CONTROL]
+[CLASSES]
 
-# W0142: Disable warnings "magic *, **"
-# W1401: Disable warnings "Anomalous backslash in string"
-disable=W0142, W1401
+# Concert objects are initialized asynchronously by AsyncObject.__ainit__.
+defining-attr-methods=__init__,__new__,setUp,asyncSetUp,__post_init__,__ainit__
 
 [TYPECHECK]
 # Technically quantities is not a class, but oh well ...

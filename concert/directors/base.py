@@ -19,7 +19,7 @@ class Director(ManagedRunnable):
     current_iteration = Parameter()
     current_iteration_name = Parameter()
 
-    async def __ainit__(self, experiment, walker=None, separate_runs=True,
+    async def __ainit__(self, *, experiment, walker=None, separate_runs=True,
                         name_fmt='director_run_{:>04}', **kwargs):
         """
         :param experiment: Experiment that is run. If the experiment features a
