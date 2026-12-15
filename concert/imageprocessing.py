@@ -7,6 +7,8 @@ import asyncio
 import logging
 
 import numpy as np
+from numpy.fft import fft2, fftshift, ifft2
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import fftconvolve
 
 from concert.coroutines.base import background, run_in_executor
@@ -253,7 +255,6 @@ def _find_peak_subpix(peak, image, supersampling=16):
     """Supersample vertical line at the *peak* (y, x) position by *supersampling* and look for the
     steepest gradient in the region (peak[0] - 1, peak[0] + 1) in the high resolution line.
     """
-    from scipy.ndimage import gaussian_filter1d
     dy = 8
     y_start = max(peak[0] - dy, 0)
     line = image[y_start:min(peak[0] + dy, image.shape[0]), peak[1]]
@@ -377,8 +378,6 @@ def correlate(first, second, first_y=0, second_y=0, overlap_height=None, supersa
     image vertically to (*first_y*, *first_y* + *overlap_height*) and second to (*second_y*,
     *second_y* + *overlap_height*).
     """
-    from numpy.fft import fft2, ifft2, fftshift
-
     try:
         from skimage.filters import sobel
         from skimage.transform import resize

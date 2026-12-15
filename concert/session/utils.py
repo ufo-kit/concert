@@ -9,6 +9,7 @@ import abc
 from abc import abstractmethod
 import inspect
 import json
+import shlex
 import subprocess
 import atexit
 import contextlib
@@ -17,8 +18,17 @@ import shutil
 import stat
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
+
+import IPython
 import prettytable
+import traitlets.config
+from IPython.core.async_helpers import get_asyncio_loop
+from IPython.terminal.prompts import Prompts, Token
+
 import concert
 
 if os.name == 'nt':
@@ -30,6 +40,7 @@ from concert.coroutines.base import background, get_event_loop, run_in_loop
 from concert._aimport import eval_source, register
 import concert.session.management as cs
 from concert.devices.base import Device
+from concert.networking.base import ZmqBroadcaster, is_zmq_endpoint_local
 from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
@@ -399,8 +410,6 @@ def dstate():
 
 def ddoc():
     """Render device documentation."""
-    from concert.devices.base import Device
-
     n_columns = int(subprocess.check_output(['stty', 'size']).split()[1]) - 8
     field_names = ["Name", "Description", "Parameters"]
     widths = [int(math.floor(f * n_columns)) for f in (0.1, 0.2, 0.7)]
@@ -529,8 +538,6 @@ def delete_lock_file(lockfile):
 
 def get_prompt_config(path):
     """Customize the prompt for session in *path*."""
-    from IPython.terminal.prompts import Prompts, Token
-
     session_name = os.path.splitext(os.path.basename(path))[0]
 
     class MyPrompt(Prompts):
@@ -754,10 +761,6 @@ class ImportCommand(SubCommand):
         shutil.rmtree(path)
 
     def _import_file(self, url, force):
-        import urllib.request
-        import urllib.error
-        import urllib.parse
-
         if not url.endswith('.py'):
             sys.exit(f"`{url}' is not a Python module")
 
@@ -774,8 +777,6 @@ class ImportCommand(SubCommand):
                 output.write(data.read())
 
     def _get_url(self, path_or_url):
-        import urllib.parse
-
         result = urllib.parse.urlsplit(path_or_url)
 
         if result.scheme:
@@ -822,15 +823,12 @@ class StartCommand(SubCommand):
     def run(self, session=None, filename=None,
             non_interactive=False,
             logto='file', logfile=None, loglevel=None):
-        import IPython
-
         if IPython.version_info >= (8, 0):
             # Ipython creates a new event loop in get_asyncio_loop function, but only sets it in
             # the prompt_for_code of the
             # IPython.terminal.interactiveshell.TerminalInteractiveShell, so when we use
             # enabel_gui programatically, that loop setting will never be triggered. Thus, we do
             # it ourselves before anything else with any concert part happens.
-            from IPython.core.async_helpers import get_asyncio_loop
             asyncio.set_event_loop(get_asyncio_loop())
 
         # From now on, we can import code with `await' outside of `async def' functions
@@ -899,9 +897,6 @@ class StartCommand(SubCommand):
 
     def run_shell(self, path=None, session=None, lockfiles=None):
         """Run shell."""
-        import IPython
-        import traitlets.config
-
         print(f"Welcome to Concert {concert.__version__}")
 
         ip_config = traitlets.config.Config()
@@ -943,9 +938,6 @@ class DocsCommand(SubCommand):
         super().__init__('docs', opts)
 
     def run(self, session):
-        import subprocess
-        import shlex
-
         try:
             subprocess.check_output(['pandoc', '-v'])
         except OSError:
@@ -1008,8 +1000,6 @@ class BroadcastCommand(SubCommand):
 
     def run(self, source=None, destinations=None, config=None, start_consumers=False,
             logfile=None, loglevel=None):
-        from concert.networking.base import ZmqBroadcaster
-
         setup_logging('broadcast', to_stream=True, filename=logfile, loglevel=loglevel)
 
         endpoints = []
@@ -1018,7 +1008,6 @@ class BroadcastCommand(SubCommand):
         if config:
             import yaml
             from concert.ext.cmd.tango import SERVER_NAMES
-            from concert.networking.base import is_zmq_endpoint_local
 
             with open(config) as f:
                 cfg = yaml.load(f, yaml.SafeLoader)

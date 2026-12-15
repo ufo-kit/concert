@@ -1,4 +1,6 @@
 """__init__.py"""
+import warnings
+
 __version__ = '0.34.0dev'
 
 
@@ -22,6 +24,5 @@ def require(version):
     required_triple = get_triple(version)
 
     if current_triple < required_triple:
-        import warnings
         msg = "Concert {} is required but only version {} is installed"
         warnings.warn(msg.format(version, __version__), RuntimeWarning)

@@ -4,6 +4,8 @@ import json
 import os
 from abc import abstractmethod
 
+import tifffile
+
 from concert import config
 from concert.helpers import ImageWithMetadata
 
@@ -59,7 +61,6 @@ class TiffWriter(ImageWriter):
         # tiff metadata.
         super().__init__(filename, bytes_per_file, first_frame=first_frame, append=append,
                          metadata_file=write_metadata_file)
-        import tifffile
         # 2 ** 25 from tifffile
         self._writer = tifffile.TiffWriter(filename, append=append,
                                            bigtiff=bytes_per_file >= 2 ** 32 - 2 ** 25)

@@ -9,6 +9,8 @@ import shutil
 from IPython.core.profiledir import ProfileDir, ProfileDirError
 from IPython.paths import get_ipython_dir
 
+from concert import get_canonical_version
+
 _CACHED_PATH = None
 
 _SESSION_TEMPLATE = """\"\"\"# *{doc}* session manual
@@ -42,7 +44,9 @@ def path(session=None):
         if "VIRTUAL_ENV" in env:
             env["XDG_DATA_HOME"] = os.path.join(env["VIRTUAL_ENV"], "share")
 
-        import xdg.BaseDirectory
+        # PyXDG resolves and caches XDG_DATA_HOME when this module is imported. Keep this import
+        # after the virtual-environment override so sessions remain isolated in <venv>/share.
+        import xdg.BaseDirectory  # pylint: disable=import-outside-toplevel
         _CACHED_PATH = xdg.BaseDirectory.save_data_path('concert')
 
     if session is None:
@@ -64,7 +68,6 @@ def create(session, imports=()):
 
     .. note:: This will *always* overwrite session.
     """
-    from concert import get_canonical_version
     template = _SESSION_TEMPLATE.format(version=get_canonical_version(), doc=session)
 
     def _module_exists(module_name):

@@ -90,7 +90,6 @@ def measure(func=None, return_result=False):
             elapsed = time.time() - start
 
             if return_result:
-                from concert.quantities import q
                 return (result, elapsed * q.s)
             print(f"`{func.__name__}' took {elapsed}s")
             return result
@@ -135,7 +134,6 @@ class _Structure:
 
     def _check_type_correctness(self, arg_name, expected, given):
         from concert.devices.base import Device
-        import inspect
         if expected is not None:
             if isinstance(expected, Numeric):
                 self._check_numeric(arg_name, expected, given)

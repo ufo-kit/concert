@@ -4,6 +4,9 @@ import json
 import os
 import abc
 from abc import abstractmethod
+
+import tifffile
+
 from concert.coroutines.base import run_in_executor
 from concert.helpers import ImageWithMetadata
 
@@ -123,7 +126,6 @@ class TiffSequenceReader(FileSequenceReader):
         if os.path.exists(metadata_file_name):
             with open(metadata_file_name, 'r') as f:
                 self._json_metadata = json.load(f)
-        import tifffile
         return tifffile.TiffFile(filename)
 
     def _close_real(self):

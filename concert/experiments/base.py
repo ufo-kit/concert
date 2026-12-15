@@ -388,8 +388,6 @@ def local(corofunc):
     it must yield values itself, it cannot just return a generator, otherwise it would not be
     recognized by inspect.isasyncgenfunction.
     """
-    import inspect
-
     @functools.wraps(corofunc)
     async def wrapped_asyncgen(*args, **kwargs):
         if inspect.isasyncgenfunction(corofunc):

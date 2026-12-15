@@ -1,19 +1,29 @@
 """Opening images in external programs."""
 import abc
+import asyncio
 import logging
 import os
+import signal
+import tempfile
 import time
 from abc import abstractmethod
 from collections.abc import Iterable
 import multiprocessing as mp
 from queue import Empty
+from subprocess import Popen
 from typing import Callable
 
+import matplotlib.pyplot as plt
 import numpy as np
+import pyqtgraph as pg
+from matplotlib.animation import FuncAnimation
+from pyqtgraph.Qt import QtCore
 
 from concert.base import Parameterizable, Parameter
 from concert.coroutines.base import background, run_in_executor
+from concert.networking.base import ZmqReceiver
 from concert.quantities import q
+from concert.storage import write_tiff
 
 
 LOG = logging.getLogger(__name__)
@@ -25,10 +35,6 @@ def _start_command(program, image):
     Create a tmp file for dumping the *image* and use *program*
     to open that image. Use *writer* for writing the iamge to the disk.
     """
-    import tempfile
-    from subprocess import Popen
-    from concert.storage import write_tiff
-
     tmp_file = tempfile.mkstemp()[1]
     try:
         full_path = write_tiff(tmp_file, image)
@@ -388,8 +394,6 @@ class _ImageUpdaterBase(abc.ABC):
 
     def subscribe(self, address):
         """Subscribe to images from the given endpoint."""
-        import asyncio
-        from concert.networking.base import ZmqReceiver
         if not self._loop:
             self._loop = asyncio.get_event_loop()
         if self._receiver:
@@ -489,7 +493,6 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
     def proces_image(self, image):
         """Process current *image* including window setup if it is a first image."""
-        import pyqtgraph as pg
         first = False
 
         if not self.view:
@@ -551,7 +554,6 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
     def make_refresh_rate_text(self):
         """Make text for showing the refresh rate."""
-        import pyqtgraph as pg
 
         if self.text or not self.show_refresh_rate:
             return
@@ -563,9 +565,6 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
     def run(self):
         """Start drawing."""
-        import pyqtgraph as pg
-        from pyqtgraph.Qt import QtCore
-        import signal
 
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
@@ -635,10 +634,7 @@ class _PyplotUpdaterBase(abc.ABC):
         and dispaly it. This method is executed in a separate process.
         """
         # This import *must* be here, otherwise it doesn't work on Linux
-        from matplotlib import pyplot as plt
-        from matplotlib.animation import FuncAnimation
         # KeyboardInterrupt is ignored in order not to keep hanging somewhere...
-        import signal
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
         figure = plt.figure()
@@ -676,7 +672,6 @@ class _PyplotUpdater(_PyplotUpdaterBase):
 
     def make_line(self):
         """Create the line based on current settings."""
-        from matplotlib import pyplot as plt
 
         self.line = plt.plot(self.data[0], self.data[1], self.style,
                              **self.plot_kwargs)[0]
@@ -887,7 +882,6 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
 
     def make_refresh_rate_text(self, animated=False):
         """Make text for showing the refresh rate."""
-        import matplotlib.pyplot as plt
 
         if self.text or not self.show_refresh_rate:
             return
@@ -969,7 +963,6 @@ class _PyplotImageUpdater(_PyplotImageUpdaterBase):
 
     def make_colorbar(self):
         """Make colorbar according to the current colormap."""
-        from matplotlib import pyplot as plt
 
         colormap = self.imshow_kwargs.get("cmap")
         shape = self.mpl_image.get_size()
@@ -978,7 +971,6 @@ class _PyplotImageUpdater(_PyplotImageUpdaterBase):
 
     def make_image(self, image):
         """Create an image with colorbar"""
-        from matplotlib import pyplot as plt
         self.mpl_image = plt.imshow(image, **self.imshow_kwargs)
         self.mpl_image.axes.set_title(self.title)
         self.make_refresh_rate_text(animated=False)
@@ -1005,7 +997,6 @@ class _SimplePyplotImageUpdater(_PyplotImageUpdaterBase):
         the queue.
         """
         # KeyboardInterrupt is ignored in order not to keep hanging somewhere...
-        import signal
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
         while True:
@@ -1042,7 +1033,6 @@ class _SimplePyplotImageUpdater(_PyplotImageUpdaterBase):
 
     def make_image(self, image):
         """Create a new matplotlib image."""
-        import matplotlib.pyplot as plt
 
         self.mpl_image = self.axes.imshow(image, animated=True, **self.imshow_kwargs)
         if self.clim not in ['auto', 'stream']:
@@ -1086,7 +1076,6 @@ class _SimplePyplotImageUpdater(_PyplotImageUpdaterBase):
         self.fig.canvas.flush_events()
 
     def process_image(self, image):
-        import matplotlib.pyplot as plt
 
         if self.closed:
             # Start from scratch after close or first invocation

@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -71,6 +73,29 @@ class TestSessionManagement(TestCase):
                     patch.object(cs, 'get_ipython_dir', return_value=root):
                 cs.move('source', 'target')
             self.assertTrue(os.path.exists(os.path.join(root, 'target.py')))
+
+    def test_virtual_environment_path(self):
+        """Resolve sessions below the virtual environment before importing PyXDG."""
+        with tempfile.TemporaryDirectory() as virtual_env:
+            env = os.environ.copy()
+            env["VIRTUAL_ENV"] = virtual_env
+            env.pop("XDG_DATA_HOME", None)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import concert.session.management as management; print(management.path())",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+
+            self.assertEqual(
+                result.stdout.strip(),
+                os.path.join(virtual_env, "share", "concert"),
+            )
 
     def test_get_docstring(self):
         filename = os.path.join(
