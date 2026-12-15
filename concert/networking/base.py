@@ -8,7 +8,6 @@ from abc import abstractmethod
 import numpy as np
 import zmq
 import zmq.asyncio
-import IPython
 from IPython.core.async_helpers import get_asyncio_loop
 
 from concert.config import AIODEBUG, PERFDEBUG
@@ -102,11 +101,9 @@ def get_tango_device(uri, peer=None, timeout=10 * q.s):
     if peer is not None:
         uri = f"{peer}/{uri}"
 
-    executor = None
-    if IPython.version_info >= (8, 0):
-        ipython_loop = get_asyncio_loop()
-        from tango import asyncio_executor
-        executor = asyncio_executor.AsyncioExecutor(loop=ipython_loop)
+    ipython_loop = get_asyncio_loop()
+    from tango import asyncio_executor
+    executor = asyncio_executor.AsyncioExecutor(loop=ipython_loop)
 
     device = tango.DeviceProxy(
         uri, green_mode=tango.GreenMode.Asyncio, asyncio_executor=executor

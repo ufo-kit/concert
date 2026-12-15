@@ -31,7 +31,7 @@ setup(
     description="Lightweight beamline control system",
     long_description=open('README.rst').read(),
     install_requires=[
-        'ipython',
+        'ipython>=8.0',
         'matplotlib',
         'numpy',
         'pint>=0.12',

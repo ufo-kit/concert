@@ -822,13 +822,10 @@ class StartCommand(SubCommand):
     def run(self, session=None, filename=None,
             non_interactive=False,
             logto='file', logfile=None, loglevel=None):
-        if IPython.version_info >= (8, 0):
-            # Ipython creates a new event loop in get_asyncio_loop function, but only sets it in
-            # the prompt_for_code of the
-            # IPython.terminal.interactiveshell.TerminalInteractiveShell, so when we use
-            # enabel_gui programatically, that loop setting will never be triggered. Thus, we do
-            # it ourselves before anything else with any concert part happens.
-            asyncio.set_event_loop(get_asyncio_loop())
+        # IPython creates a new event loop in get_asyncio_loop(), but only sets it in
+        # TerminalInteractiveShell.prompt_for_code(). Because we enable the GUI programmatically,
+        # that loop setup is never triggered, so do it before any Concert code runs.
+        asyncio.set_event_loop(get_asyncio_loop())
 
         # From now on, we can import code with `await' outside of `async def' functions
         # It is crucial to call this here, after setting the asyncio's loop to the one from IPython,
