@@ -141,7 +141,9 @@ def test_tomo_angular_step():
 @suppressed_logging
 def test_projections_number():
     width = 100
-    truth = int(np.ceil(np.pi / np.arctan(2 / width) * q.rad))
+    half_rotation = np.pi * q.rad
+    angular_step = np.arctan(2 / width) * q.rad
+    truth = int(np.ceil((half_rotation / angular_step).magnitude))
     assert truth == tomo_projections_number(width * q.px)
 
 

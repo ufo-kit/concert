@@ -268,9 +268,11 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
             await self._write_single_image("visibility_contrast.tif", self.visibility_contrast)
             await self._write_single_image("differential_phase.tif", self.diff_phase)
             if self._experiment.get_propagation_distance() is not None:
-                self.diff_phase_in_rad = (self.diff_phase
-                                          * (await self._experiment.get_grating_period()
-                                             / await self._experiment.get_propagation_distance()))
+                self.diff_phase_in_rad = (
+                    self.diff_phase * q.rad
+                    * (await self._experiment.get_grating_period()
+                       / await self._experiment.get_propagation_distance())
+                ).to(q.rad)
                 await self._write_single_image("differential_phase_in_rad.tif",
                                                self.diff_phase_in_rad)
 

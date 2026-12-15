@@ -204,6 +204,14 @@ class GratingInterferometryStepping:
             places=3,
             msg="object_phase"
         )
+        diff_phase_in_rad = await self.phase_stepping_addon.get_diff_phase_in_rad()
+        self.assertEqual(diff_phase_in_rad.units, q.rad)
+        self.assertAlmostEqual(
+            diff_phase_in_rad[1, 1].to(q.rad).magnitude,
+            np.pi / 2. * (2.4 * q.um / (20 * q.cm)).to(q.dimensionless).magnitude,
+            places=6,
+            msg="differential_phase_in_rad"
+        )
 
 
 @slow
