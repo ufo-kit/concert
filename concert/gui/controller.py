@@ -29,7 +29,7 @@ async def read_result(awaitable, timeout=None):
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         raise
-    if task.cancelling():
+    if task.cancelled() or getattr(task, '_concert_read_cancelled', False):
         raise asyncio.CancelledError
     return result
 
@@ -166,9 +166,6 @@ class ParameterController(AsyncOwner):
                 self._emit('written')
             else:
                 value = await read_result(self.param.get(), self.read_timeout)
-                # Some Concert getters swallow cancellation and return None.
-                if asyncio.current_task().cancelling():
-                    raise asyncio.CancelledError
                 self.value = value
                 self.last_read_at = time.monotonic()
                 self.target = UNREAD

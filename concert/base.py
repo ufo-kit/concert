@@ -742,6 +742,10 @@ class ParameterValue(object):
             getter = self._parameter.get_getter(self._instance)
             return await getter(*self._parameter.data_args)
         except asyncio.CancelledError:
+            # Keep the historical None return, but let async clients distinguish
+            # it from a successful None read on Python versions without
+            # Task.cancelling() (including Python 3.10).
+            asyncio.current_task()._concert_read_cancelled = True
             LOG.debug('getter cancelled %s', self._parameter.name)
         except AccessorNotImplementedError:
             raise ReadAccessError(self.name)

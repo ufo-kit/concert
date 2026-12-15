@@ -10,6 +10,49 @@ from concert.tests import TestCase
 
 
 class TestController(TestCase):
+    async def test_reads_without_task_cancelling_api(self):
+        from concert.session.utils import abort_awaiting
+
+        class Python310Task(asyncio.Task):
+            def cancelling(self):
+                raise AttributeError('Python 3.10 has no Task.cancelling')
+
+        started = asyncio.Event()
+
+        class Device(Parameterizable):
+            value = Parameter()
+
+            async def _get_value(self):
+                if self.block:
+                    started.set()
+                    await asyncio.Event().wait()
+                return self.result
+
+        device = await Device()
+        device.block = False
+        device.result = 7
+        controller = ParameterController(device['value'])
+        loop = asyncio.get_running_loop()
+        previous = loop.get_task_factory()
+        loop.set_task_factory(lambda loop, coro, **kwargs: Python310Task(coro, loop=loop, **kwargs))
+        try:
+            await controller.read()
+            assert controller.value == 7
+            device.result = None
+            await controller.read()
+            assert controller.value is None
+            timestamp = controller.last_read_at
+            device.block = True
+            task = controller.request('read')
+            await started.wait()
+            abort_awaiting()
+            await asyncio.gather(task, return_exceptions=True)
+            assert task.cancelled()
+            assert controller.value is None and controller.last_read_at == timestamp
+            await controller.shutdown()
+        finally:
+            loop.set_task_factory(previous)
+
     async def test_cancelled_shutdown_keeps_write_owned(self):
         param = self.make_param()
         started, release = asyncio.Event(), asyncio.Event()
