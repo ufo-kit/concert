@@ -55,7 +55,8 @@ def tomo_projections_number(frame_width):
     perpendicular to the axis of rotation. The number of pixels in this
     direction is given by *frame_width*.
     """
-    return int(np.ceil(np.pi / tomo_angular_step(frame_width)))
+    half_rotation = np.pi * q.rad
+    return int(np.ceil((half_rotation / tomo_angular_step(frame_width)).magnitude))
 
 
 def tomo_max_speed(frame_width, frame_rate):
