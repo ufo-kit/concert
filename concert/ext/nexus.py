@@ -62,8 +62,8 @@ class Hdf5Walker(Walker):
                 dsetname = dsetname or self.dsetname
 
                 if dsetname in self._current:
-                    raise StorageError("`{}' is not empty".format(self._current.name + '/'
-                                                                  + dsetname))
+                    path = self._current.name + '/' + dsetname
+                    raise StorageError(f"`{path}' is not empty")
 
                 dset = self._current.create_dataset(dsetname, shape, maxshape=maxshape,
                                                     dtype=data.dtype)

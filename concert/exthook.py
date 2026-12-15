@@ -33,7 +33,7 @@ class ExtensionImporter(object):
         if fullname in sys.modules:
             return sys.modules[fullname]
         modname = fullname.split('.', self.prefix_cutoff)[self.prefix_cutoff]
-        realname = 'concert_{}'.format(modname)
+        realname = f'concert_{modname}'
         __import__(realname)
         module = sys.modules[fullname] = sys.modules[realname]
 

@@ -90,7 +90,7 @@ class Camera(base.Camera):
         except GLib.GError as ge:
             raise base.CameraError(str(ge))
         except Exception:
-            raise base.CameraError("`{0}' is not a valid camera".format(name))
+            raise base.CameraError(f"`{name}' is not a valid camera")
 
         units = {
             Uca.Unit.METER: q.m,

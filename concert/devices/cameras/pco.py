@@ -93,7 +93,7 @@ class Timestamp:
         return self._time
 
     def __repr__(self):
-        return 'Timestamp(number={}, time={})'.format(self.number, self.time)
+        return f'Timestamp(number={self.number}, time={self.time})'
 
 
 def _concatenate_ints(sequence):

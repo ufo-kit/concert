@@ -163,7 +163,7 @@ class ManagedRunnable(RunnableParameterizable):
                 try:
                     device_data[param.name] = await get_parameter_data(param)
                 except Exception as e:
-                    self.log.info(f"Error while logging optional device {name}")
+                    self.log.info("Error while logging optional device %s", name)
                     self.log.info(e)
             metadata[name] = device_data
         return json.dumps(metadata, indent=4)
@@ -209,7 +209,7 @@ class ManagedRunnable(RunnableParameterizable):
                 self._current_name = get_basename(await self.walker.get_current())
             self.log.info(await self.info_table)
             for name, device in self._devices_to_log.items():
-                self.log.info(f"Device {name}:")
+                self.log.info("Device %s:", name)
                 self.log.info(await device.info_table)
             LOG.debug('Run with iteration %d start', iteration)
 
@@ -229,7 +229,7 @@ class ManagedRunnable(RunnableParameterizable):
                             )
                     await self.late_finish()
                 except Exception as e:
-                    LOG.warning(f"Error `{e}' while finalizing run().")
+                    LOG.warning("Error `%s' while finalizing run().", e)
                     finalization_error = StateError('error', msg=str(e))
             try:
                 self.ready_to_prepare_next_outer_loop.set()
@@ -243,7 +243,7 @@ class ManagedRunnable(RunnableParameterizable):
                 if lifecycle_started:
                     await self.set_iteration(iteration + 1)
             except Exception as e:
-                LOG.warning(f"Error `{e}' while cleaning up run().")
+                LOG.warning("Error `%s' while cleaning up run().", e)
                 if finalization_error is None:
                     finalization_error = StateError('error', msg=str(e))
             if finalization_error is not None:

@@ -74,12 +74,12 @@ def create(session, imports=()):
             return False
 
     for module in imports:
-        module_name = 'concert.processes.{0}'.format(module)
+        module_name = f'concert.processes.{module}'
 
         if _module_exists(module_name):
-            template += 'from {0} import *'.format(module_name)
+            template += f'from {module_name} import *'
         else:
-            print("{0} not found.".format(module_name))
+            print(f"{module_name} not found.")
 
     if not os.path.exists(path()):
         os.mkdir(path())

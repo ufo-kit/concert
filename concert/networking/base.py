@@ -55,7 +55,7 @@ class SocketConnection(object):
         if not self._reader:
             await self.connect()
 
-        LOG.debug('Sending {0}'.format(data))
+        LOG.debug('Sending %s', data)
         data += self.return_sequence
         self._writer.write(data.encode('ascii'))
         await self._writer.drain()
@@ -72,7 +72,7 @@ class SocketConnection(object):
         if result.endswith(self.return_sequence):
             # Strip the command-ending character
             result = result.rstrip(self.return_sequence)
-        LOG.debug('Received {0}'.format(result))
+        LOG.debug('Received %s', result)
         return result
 
     async def execute(self, data, num=1024):

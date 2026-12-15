@@ -100,7 +100,7 @@ def create_directory(directory, rights="750"):
     representing a combination for user, group, others.
     """
     if not os.path.exists(directory):
-        LOG.debug("Creating directory {}".format(directory))
+        LOG.debug("Creating directory %s", directory)
         os.makedirs(directory, int(rights, base=8))
 
 
@@ -143,8 +143,8 @@ async def write_images(producer: AsyncIterable[ArrayLike],
                     not im_writer or written + image.nbytes > bytes_per_file):
                 if im_writer:
                     im_writer.close()
-                    LOG.debug('Writer "{}" closed'.format(prefix.format(start_index
-                                                                        + file_index - 1)))
+                    LOG.debug('Writer "%s" closed',
+                              prefix.format(start_index + file_index - 1))
                 im_writer = writer(prefix.format(start_index + file_index), bytes_per_file,
                                    first_frame=start_index + i)
                 file_index += 1
@@ -158,8 +158,7 @@ async def write_images(producer: AsyncIterable[ArrayLike],
     finally:
         if im_writer:
             im_writer.close()
-            LOG.debug('Writer "{}" closed'.format(
-                prefix.format(start_index + file_index - 1)))
+            LOG.debug('Writer "%s" closed', prefix.format(start_index + file_index - 1))
 
 
 class Walker(Parameterizable):
@@ -401,7 +400,7 @@ class DirectoryWalker(Walker):
 
     async def _ascend(self) -> None:
         if self._current == self._root:
-            raise StorageError("Cannot break out of `{}'.".format(self._root))
+            raise StorageError(f"Cannot break out of `{self._root}'.")
         self._current = os.path.dirname(self._current)
 
     async def _get_current(self) -> str:
@@ -422,7 +421,7 @@ class DirectoryWalker(Walker):
         if self._dset_exists(dsetname):
             dset_prefix = split_dsetformat(dsetname)
             dset_path = os.path.join(self._current, dset_prefix)
-            raise StorageError("`{}' is not empty".format(dset_path))
+            raise StorageError(f"`{dset_path}' is not empty")
         prefix = os.path.join(self._current, dsetname)
         return await write_images(
             producer,
@@ -435,7 +434,7 @@ class DirectoryWalker(Walker):
     def _dset_exists(self, dsetname: str) -> bool:
         """Check if *dsetname* exists on the current level."""
         if not re.match('.*{.*}.*', dsetname):
-            raise ValueError('dsetname `{}\' has wrong format'.format(dsetname))
+            raise ValueError(f'dsetname `{dsetname}\' has wrong format')
         filenames = os.listdir(self._current)
         for name in filenames:
             if name.startswith(split_dsetformat(dsetname)):

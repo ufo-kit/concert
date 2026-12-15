@@ -569,7 +569,7 @@ class EditCommand(SubCommand):
 
     def run(self, session=None):
         if not cs.exists(session):
-            print("Session not found, creating {}.".format(session))
+            print(f"Session not found, creating {session}.")
             InitCommand().run(session)
 
         env = os.environ
@@ -601,14 +601,14 @@ class LogCommand(SubCommand):
             cs.exit_if_not_exists(session)
 
             if follow:
-                cmd = 'tail -F {} | grep --line-buffered "{}:"'.format(logfile, session)
+                cmd = f'tail -F {logfile} | grep --line-buffered "{session}:"'
             else:
-                cmd = 'grep "{0}:" {1} | less'.format(session, logfile)
+                cmd = f'grep "{session}:" {logfile} | less'
         else:
             if follow:
-                cmd = 'tail -F {}'.format(logfile)
+                cmd = f'tail -F {logfile}'
             else:
-                cmd = 'less {}'.format(logfile)
+                cmd = f'less {logfile}'
 
         try:
             subprocess.call(cmd, shell=True)
@@ -635,15 +635,15 @@ class ShowCommand(SubCommand):
                 docstring = cs.get_docstring(session)
                 print(docstring)
             except IOError:
-                print("Cannot find {0}".format(session))
+                print(f"Cannot find {session}")
             except ImportError as exception:
-                print("Cannot import {0}: {1}".format(session, exception))
+                print(f"Cannot import {session}: {exception}")
         else:
             sessions = cs.get_existing()
             print("Available sessions:")
 
             for session in sessions:
-                print("  %s" % session)
+                print(f"  {session}")
 
 
 class MoveCommand(SubCommand):
@@ -658,13 +658,13 @@ class MoveCommand(SubCommand):
 
     def run(self, source, target):
         if not cs.exists(source):
-            sys.exit("`{}' does not exist".format(source))
+            sys.exit(f"`{source}' does not exist")
 
         if cs.exists(target):
-            sys.exit("`{}' already exists".format(target))
+            sys.exit(f"`{target}' already exists")
 
         cs.move(source, target)
-        print("Renamed {} -> {}".format(source, target))
+        print(f"Renamed {source} -> {target}")
 
 
 class CopyCommand(SubCommand):
@@ -679,13 +679,13 @@ class CopyCommand(SubCommand):
 
     def run(self, source, target):
         if not cs.exists(source):
-            sys.exit("`{}' does not exist".format(source))
+            sys.exit(f"`{source}' does not exist")
 
         if cs.exists(target):
-            sys.exit("`{}' already exists".format(target))
+            sys.exit(f"`{target}' already exists")
 
         cs.copy(source, target)
-        print("Copied {} -> {}".format(source, target))
+        print(f"Copied {source} -> {target}")
 
 
 class RemoveCommand(SubCommand):
@@ -700,7 +700,7 @@ class RemoveCommand(SubCommand):
     def run(self, sessions=None):
         sessions = sessions or []
         for session in sessions:
-            print("Removing {0}...".format(session))
+            print(f"Removing {session}...")
             cs.remove(session)
 
 
@@ -728,22 +728,22 @@ class ImportCommand(SubCommand):
 
     def _import_repo(self, url, force):
         path = tempfile.mkdtemp()
-        cmd = 'git clone --quiet {0} {1}'.format(url, path)
+        cmd = f'git clone --quiet {url} {path}'
         proc = subprocess.Popen(cmd.split(), stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
         out, err = proc.communicate()
 
         if proc.returncode != 0:
-            sys.exit("Could not clone {0}.".format(url))
+            sys.exit(f"Could not clone {url}.")
 
         for filename in (x for x in os.listdir(path) if x.endswith('.py')):
             session_name = os.path.basename(filename[:-3])
 
             if cs.exists(session_name) and not force:
-                print("`{0}' already exists (use --force to install"
-                      " anyway)".format(session_name))
+                print(f"`{session_name}' already exists (use --force to install"
+                      " anyway)")
             else:
-                print("Add session {0} ...".format(filename[:-3]))
+                print(f"Add session {filename[:-3]} ...")
                 shutil.copy(os.path.join(path, filename),
                             cs.path())
 
@@ -755,14 +755,14 @@ class ImportCommand(SubCommand):
         import urllib.parse
 
         if not url.endswith('.py'):
-            sys.exit("`{0}' is not a Python module".format(url))
+            sys.exit(f"`{url}' is not a Python module")
 
         session_name = os.path.basename(url[:-3])
 
         if cs.exists(session_name) and not force:
-            sys.exit("`{0}' already exists".format(session_name))
+            sys.exit(f"`{session_name}' already exists")
 
-        print("Add session {0} ...".format(session_name))
+        print(f"Add session {session_name} ...")
         local_url = self._get_url(url)
 
         with contextlib.closing(urllib.request.urlopen(local_url)) as data:
@@ -778,7 +778,7 @@ class ImportCommand(SubCommand):
             return path_or_url
 
         if not os.path.exists(path_or_url):
-            sys.exit("Cannot find module `{0}'.".format(path_or_url))
+            sys.exit(f"Cannot find module `{path_or_url}'.")
 
         result = ('file', '', os.path.abspath(path_or_url), '', '')
         return urllib.parse.urlunsplit(result)
@@ -897,7 +897,7 @@ class StartCommand(SubCommand):
         import IPython
         import traitlets.config
 
-        print("Welcome to Concert {0}".format(concert.__version__))
+        print(f"Welcome to Concert {concert.__version__}")
 
         ip_config = traitlets.config.Config()
         if session is not None:
@@ -951,9 +951,9 @@ class DocsCommand(SubCommand):
         docstring = cs.get_docstring(session)
 
         if not docstring:
-            print("No docstring in `{}' found".format(session))
+            print(f"No docstring in `{session}' found")
 
-        cmd_line = shlex.split('pandoc -f markdown -t latex -o {}.pdf'.format(session))
+        cmd_line = shlex.split(f'pandoc -f markdown -t latex -o {session}.pdf')
         pandoc = subprocess.Popen(cmd_line, stdin=subprocess.PIPE)
         pandoc.communicate(docstring.encode('utf-8'))
 

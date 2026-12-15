@@ -90,7 +90,7 @@ def measure(func=None, return_result=False):
                 from concert.quantities import q
                 return (result, elapsed * q.s)
             else:
-                print("`{}' took {}s".format(func.__name__, elapsed))
+                print(f"`{func.__name__}' took {elapsed}s")
                 return result
 
         return wrapper
@@ -141,28 +141,25 @@ class _Structure(object):
             elif inspect.isclass(expected):
                 if issubclass(expected, Device) and not isinstance(given, expected):
                     raise TypeError(
-                        'Sorry, argument "{}" expected to get {}, but got {}'.format(
-                            arg_name,
-                            expected.__name__,
-                            given.__class__.__name__))
+                        f'Sorry, argument "{arg_name}" expected to get {expected.__name__}, '
+                        f'but got {given.__class__.__name__}'
+                    )
 
     def _check_numeric(self, arg_name, expected, given):
         if (expected.units is not None) ^ hasattr(given, 'units'):
             raise TypeError(
-                'Sorry, argument "{}" expected to get value with unit {}, but got {}'.format(
-                    arg_name,
-                    expected.units,
-                    given))
+                f'Sorry, argument "{arg_name}" expected to get value with unit '
+                f'{expected.units}, but got {given}'
+            )
 
         elif expected.units is not None:
             dim_units = expected.dimension * expected.units
             e_units = dim_units.to_base_units().units
             if not e_units == given.to_base_units().units:
                 raise TypeError(
-                    'Sorry, argument "{}" expected to get value with unit {}, but got {}'.format(
-                        arg_name,
-                        expected.units,
-                        given.units))
+                    f'Sorry, argument "{arg_name}" expected to get value with unit '
+                    f'{expected.units}, but got {given.units}'
+                )
 
         if hasattr(given, 'magnitude'):
             magnitude = given.magnitude
@@ -174,10 +171,9 @@ class _Structure(object):
             shape = len(magnitude)
         if not shape == expected.dimension:
             raise TypeError(
-                'Argument {} expected to get value with dimension {}, but got dimension {}'.format(
-                    arg_name,
-                    expected.dimension,
-                    shape))
+                f'Argument {arg_name} expected to get value with dimension '
+                f'{expected.dimension}, but got dimension {shape}'
+            )
 
 
 class expects(object):

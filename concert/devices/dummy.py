@@ -102,13 +102,13 @@ class DummyDevice(Device):
         await self._do_nothing(value=value)
 
     async def _do_nothing(self, value=None):
-        LOG.log(AIODEBUG, f'Start doing nothing: {value}')
+        LOG.log(AIODEBUG, 'Start doing nothing: %s', value)
         try:
             await asyncio.sleep(1)
-            LOG.log(AIODEBUG, f'Stop doing nothing: {value}')
+            LOG.log(AIODEBUG, 'Stop doing nothing: %s', value)
             return value
         except asyncio.CancelledError:
-            LOG.log(AIODEBUG, f'Doing nothing cancelled: {value}')
+            LOG.log(AIODEBUG, 'Doing nothing cancelled: %s', value)
             raise
 
     async def _emergency_stop(self):

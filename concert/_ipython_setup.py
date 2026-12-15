@@ -22,7 +22,7 @@ def _handler(_shell, _etype, evalue, _traceback_, tb_offset=None):
         messages = traceback.extract_tb(_traceback_).format()
         if len(messages) > 1:
             messages = messages[1:]
-        LOG.info('asyncio.CancelledError\n' + ''.join(messages))
+        LOG.info('asyncio.CancelledError\n%s', ''.join(messages))
         print('Cancelled')
     elif _etype == KeyboardInterrupt:
         # Silently log the error message without polluting the terminal
@@ -30,10 +30,10 @@ def _handler(_shell, _etype, evalue, _traceback_, tb_offset=None):
         if len(messages) > 2:
             # Skip IPython part and our sigint handler
             messages = messages[1:-1]
-        LOG.info('KeyboardInterrupt in normal mode\n' + ''.join(messages))
+        LOG.info('KeyboardInterrupt in normal mode\n%s', ''.join(messages))
         print('KeyboardInterrupt')
     else:
-        print("Sorry, {0}".format(str(evalue)))
+        print(f"Sorry, {str(evalue)}")
     return None
 
 

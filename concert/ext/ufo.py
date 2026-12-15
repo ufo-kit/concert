@@ -281,10 +281,10 @@ class LocalGeneralBackprojectArgs(GeneralBackprojectArgs):
             raise AttributeError(f"`{arg}' cannot be set")
         if arg == "slice_metric":
             if value not in self.slice_metrics:
-                raise GeneralBackprojectArgsError("Metric '{}' not known".format(value))
+                raise GeneralBackprojectArgsError(f"Metric '{value}' not known")
         elif arg == "z_parameter":
             if value not in self.z_parameters:
-                raise GeneralBackprojectArgsError("Unknown z parameter '{}'".format(value))
+                raise GeneralBackprojectArgsError(f"Unknown z parameter '{value}'")
         if not hasattr(self, arg):
             raise AttributeError(f"LocalGeneralBackprojectArgs do not have attribute `{arg}'")
         setattr(self, arg, value)

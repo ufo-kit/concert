@@ -31,10 +31,10 @@ class TestExperimentBase(TestCase, ABC):
         for root, dirs, files in os.walk(startpath):
             level: str = root.replace(startpath, '').count(os.sep)
             indent: str = ' ' * 4 * (level)
-            print('{}{}/'.format(indent, os.path.basename(root)))
+            print(f'{indent}{os.path.basename(root)}/')
             subindent: str = ' ' * 4 * (level + 1)
             for f in files:
-                print('{}{}'.format(subindent, f))
+                print(f'{subindent}{f}')
 
     async def asyncSetUp(self) -> None:
         """Set up the experiment with common configuration."""

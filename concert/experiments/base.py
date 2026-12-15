@@ -97,7 +97,7 @@ class Acquisition(RunnableParameterizable):
     @background
     async def _run(self):
         """Run the acquisition, i.e. acquire the data and connect the producer and consumers."""
-        LOG.debug(f"Running acquisition '{self.name}'")
+        LOG.debug("Running acquisition '%s'", self.name)
         if self.acquire:
             await self.acquire()
 
@@ -210,7 +210,7 @@ class Acquisition(RunnableParameterizable):
                     await consumer.addon.disconnect_endpoint()
 
     def __repr__(self):
-        return "Acquisition({})".format(self.name)
+        return f"Acquisition({self.name})"
 
 
 class Experiment(ManagedRunnable):
@@ -328,7 +328,7 @@ class Experiment(ManagedRunnable):
         for acq in self._acquisitions:
             if acq.name == name:
                 return acq
-        raise ExperimentError("Acquisition with name `{}' not found".format(name))
+        raise ExperimentError(f"Acquisition with name `{name}' not found")
 
     async def get_running_acquisition(self):
         """

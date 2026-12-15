@@ -141,7 +141,7 @@ class StateError(Exception):
 
     def __init__(self, error_state, msg=None):
         self.state = error_state
-        self.msg = msg if msg else "Got into `{}'".format(error_state)
+        self.msg = msg if msg else f"Got into `{error_state}'"
 
     def __str__(self):
         return self.msg
@@ -173,7 +173,7 @@ class ParameterError(Exception):
     """Raised when a parameter is accessed that does not exists."""
 
     def __init__(self, parameter):
-        msg = "`{0}' is not a parameter".format(parameter)
+        msg = f"`{parameter}' is not a parameter"
         super(ParameterError, self).__init__(msg)
 
 
@@ -185,8 +185,8 @@ class ReadAccessError(Exception):
     """Raised when user tries to read a parameter that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid read access on {0}".format(parameter))
-        msg = "parameter `{0}' cannot be read".format(parameter)
+        LOG.warning("Invalid read access on %s", parameter)
+        msg = f"parameter `{parameter}' cannot be read"
         super(ReadAccessError, self).__init__(msg)
 
 
@@ -194,8 +194,8 @@ class TargetAccessError(Exception):
     """Raised when user tries to read parameter's target value that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid read access on {0}".format(parameter))
-        msg = "parameter's `{0}' target value cannot be read".format(parameter)
+        LOG.warning("Invalid read access on %s", parameter)
+        msg = f"parameter's `{parameter}' target value cannot be read"
         super(TargetAccessError, self).__init__(msg)
 
 
@@ -203,8 +203,8 @@ class WriteAccessError(Exception):
     """Raised when user tries to read a parameter that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid write access on {0}".format(parameter))
-        msg = "parameter `{0}' cannot be written".format(parameter)
+        LOG.warning("Invalid write access on %s", parameter)
+        msg = f"parameter `{parameter}' cannot be written"
         super(WriteAccessError, self).__init__(msg)
 
 
@@ -212,8 +212,8 @@ class SelectionError(Exception):
     """Raised when user tries to set selection parameter to unknown value."""
 
     def __init__(self, parameter, value, values):
-        LOG.warning("Invalid write access on {0}".format(parameter))
-        msg = "Value `{}' not in `{}'".format(value, values)
+        LOG.warning("Invalid write access on %s", parameter)
+        msg = f"Value `{value}' not in `{values}'"
         super(SelectionError, self).__init__(msg)
 
 
@@ -763,7 +763,7 @@ class ParameterValue(object):
             await wait_on
 
         if self.locked:
-            raise LockError("Parameter `{}' is locked for writing".format(self._parameter.name))
+            raise LockError(f"Parameter `{self._parameter.name}' is locked for writing")
 
         try:
             setter = self._parameter.get_setter(self._instance)
@@ -779,11 +779,9 @@ class ParameterValue(object):
             if instance_name:
                 setattr(self._instance, 'name_for_log', instance_name)
         if instance_name:
-            msg = "set {}::{}.{}='{}'"
-            LOG.info(msg.format(name, instance_name, self._parameter.name, value))
+            LOG.info("set %s::%s.%s='%s'", name, instance_name, self._parameter.name, value)
         else:
-            msg = "set {}::{}='{}'"
-            LOG.info(msg.format(name, self._parameter.name, value))
+            LOG.info("set %s::%s='%s'", name, self._parameter.name, value)
 
     @background
     async def stash(self):
@@ -793,7 +791,7 @@ class ParameterValue(object):
         to be later retrieved with :meth:`.ParameterValue.restore`.
         """
         if not self.writable:
-            raise ParameterError("Parameter `{}' is not writable".format(self.name))
+            raise ParameterError(f"Parameter `{self.name}' is not writable")
 
         if self.target_readable:
             self._saved.append(await self.get_target())
@@ -808,7 +806,7 @@ class ParameterValue(object):
         operation does nothing.
         """
         if not self.writable:
-            raise ParameterError("Parameter `{}' is not writable".format(self.name))
+            raise ParameterError(f"Parameter `{self.name}' is not writable")
 
         if self._saved:
             val = self._saved.pop()
@@ -831,7 +829,7 @@ class ParameterValue(object):
     def unlock(self):
         """Unlock parameter for writing."""
         if self._permanently_locked:
-            raise LockError("Parameter `{}' cannot be unlocked".format(self._parameter.name))
+            raise LockError(f"Parameter `{self._parameter.name}' cannot be unlocked")
         self._locked = False
 
     @background
@@ -1177,7 +1175,7 @@ class QuantityValue(ParameterValue):
         if self._limits_locked:
             raise LockError('upper limit locked')
         if not self.unit.is_compatible_with(value):
-            raise UnitError("limit units must be compatible with `{}'".format(self.unit))
+            raise UnitError(f"limit units must be compatible with `{self.unit}'")
 
 
 class SelectionValue(ParameterValue):

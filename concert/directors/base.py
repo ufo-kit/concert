@@ -118,8 +118,7 @@ class Director(ManagedRunnable):
                     await exp_run
                 except Exception as e:
                     itr_name = await self.get_iteration_name(await self.get_iteration())
-                    self.log.error(
-                        f"Director iteration {itr_name} failed.")
+                    self.log.error("Director iteration %s failed.", itr_name)
                     self.log.error(e)
                     raise e
                 finally:
@@ -146,7 +145,7 @@ class Director(ManagedRunnable):
             LOG.warning('Experiment director cancelled')
         except Exception as e:
             # Something bad happened, and we can't know what, so set the state to error
-            LOG.warning(f"Error `{e}' while running experiment director")
+            LOG.warning("Error `%s' while running experiment director", e)
             raise StateError('error', msg=str(e))
         except KeyboardInterrupt:
             LOG.warning('Experiment director cancelled by keyboard interrupt')

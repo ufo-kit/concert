@@ -224,7 +224,7 @@ class Positioner(Device):
                 if coordinate not in axes:
                     if magnitude != 0:
                         # Last chance is to specify the coordinate to be zero.
-                        raise PositionerError('Cannot move in {} coordinate'.format(coordinate))
+                        raise PositionerError(f'Cannot move in {coordinate} coordinate')
                 else:
                     coro = axes[coordinate].set_position(vector[i])
                     coros.append(coro)

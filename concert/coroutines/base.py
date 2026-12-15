@@ -170,7 +170,7 @@ def broadcast(producer, *consumers):
             if not next_val.cancelled():
                 next_val.set_result(stop)
         except Exception as e:
-            LOG.warning(f"Exception `{e}' in broadcast")
+            LOG.warning("Exception `%s' in broadcast", e)
             # Make sure the duplicates stop even if there is an exception
             if not next_val.cancelled():
                 next_val.set_result(stop)
@@ -226,12 +226,12 @@ async def feed_queue(producer, func, *args):
             pqueue.put(PrioItem(priority=prio, data=item))
             prio += 1
     except (asyncio.CancelledError, KeyboardInterrupt) as e:
-        LOG.log(concert.config.AIODEBUG, f'feed_queue cancelled by exception {type(e)}')
+        LOG.log(concert.config.AIODEBUG, 'feed_queue cancelled by exception %s', type(e))
         # Highest priority, effectively cancel processing of everything in the queue
         prio = 0
         raise
     finally:
-        LOG.log(concert.config.AIODEBUG, f'feed_queue finished with priority {prio}')
+        LOG.log(concert.config.AIODEBUG, 'feed_queue finished with priority %s', prio)
         pqueue.put(PrioItem(priority=prio, data=None))
         await future
 
