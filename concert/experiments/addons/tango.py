@@ -70,7 +70,10 @@ class Benchmarker(TangoMixin, base.Benchmarker):
 
     """Benchmark experiment data streams."""
     async def __ainit__(self, *, experiment, device, endpoint, acquisitions=None, **kwargs):
-        await super().__ainit__(device=device, endpoint=endpoint, experiment=experiment, acquisitions=acquisitions, **kwargs)
+        await super().__ainit__(
+            device=device, endpoint=endpoint, experiment=experiment,
+            acquisitions=acquisitions, **kwargs
+        )
 
     @TangoMixin.cancel_remote
     @remote

@@ -260,5 +260,3 @@ async def wait_until(condition, sleep_time=1e-1 * q.s, timeout=None):
 class WaitError(Exception):
 
     """Raised on busy waiting timeouts"""
-
-    pass

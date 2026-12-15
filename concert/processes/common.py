@@ -398,5 +398,3 @@ class ProcessError(Exception):
     it tries to accomplish, e.g. cannot focus, cannot align rotation axis, etc.
 
     """
-
-    pass

@@ -96,19 +96,15 @@ class ManagedRunnable(RunnableParameterizable):
 
     async def early_prepare(self):
         """Configure the runnable before logging starts."""
-        pass
 
     async def prepare(self):
         """Prepare the operation after initial metadata has been recorded."""
-        pass
 
     async def finish(self):
         """Finalize the operation before recording final metadata."""
-        pass
 
     async def late_finish(self):
         """Finalize the run after recording final metadata."""
-        pass
 
     def add_device_to_log(self, name: str, device: 'concert.devices.base.Device', optional=False):
         """Add a device to the metadata snapshots.

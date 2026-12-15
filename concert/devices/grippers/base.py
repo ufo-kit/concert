@@ -35,9 +35,7 @@ class Gripper(Device):
     @abstractmethod
     async def _release(self):
         """The actual release implementation."""
-        ...
 
     @abstractmethod
     async def _grip(self):
         """The actual grip implementation."""
-        ...

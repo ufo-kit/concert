@@ -33,11 +33,9 @@ class NoOpLoggingHandler:
 
     async def aflush(self) -> None:
         """Defines a no-op asynchronous flush method"""
-        ...
 
     async def aclose(self) -> None:
         """Defines a no-op asynchronous close method"""
-        ...
 
 
 class LoggingHandler(logging.FileHandler):

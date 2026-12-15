@@ -99,12 +99,10 @@ class FileSequenceReader(abc.ABC):
     @abstractmethod
     def _open_real(self, filename):
         """Returns an open file."""
-        ...
 
     @abstractmethod
     def _close_real(self):
         """Closes the open file."""
-        ...
 
     @abstractmethod
     def _get_num_images_in_file_real(self):
@@ -151,4 +149,3 @@ class TiffSequenceReader(FileSequenceReader):
 
 class SequenceReaderError(Exception):
     """Raised when sequence reader fails."""
-    pass

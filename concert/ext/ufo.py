@@ -890,14 +890,11 @@ class InjectProcessError(Exception):
 
 class GeneralBackprojectManagerError(Exception):
     """Raised when general backproject manager fails."""
-    pass
 
 
 class GeneralBackprojectError(InjectProcessError):
     """Raised when general backproject fails."""
-    pass
 
 
 class GeneralBackprojectArgsError(Exception):
     """Raised for invalid backprojection arguments."""
-    pass

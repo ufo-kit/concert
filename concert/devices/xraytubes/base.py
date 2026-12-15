@@ -68,11 +68,9 @@ class XRayTube(Device):
         """
         Implementation of on().
         """
-        ...
 
     @abstractmethod
     async def _off(self):
         """
         Implementation of off().
         """
-        ...

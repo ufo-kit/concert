@@ -28,10 +28,8 @@ class Detector(Device):
     @abstractmethod
     def camera(self):
         """Return the detector camera."""
-        ...
 
     @property
     @abstractmethod
     def magnification(self):
         """Return the detector magnification."""
-        ...

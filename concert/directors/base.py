@@ -64,7 +64,6 @@ class Director(ManagedRunnable):
         :param iteration:
         :type iteration: int
         """
-        ...
 
     @abstractmethod
     async def has_next_iteration(self, iteration: int) -> bool:
@@ -75,7 +74,6 @@ class Director(ManagedRunnable):
         the current experiment signals that the next iteration may be prepared,
         so it may use results produced at runtime.
         """
-        ...
 
     async def _get_current_iteration_name(self) -> str:
         return await self.get_iteration_name(await self.get_current_iteration())
@@ -181,7 +179,6 @@ class FixedIterationDirector(Director):
     @abstractmethod
     async def _get_number_of_iterations(self) -> int:
         """Return the total number of experiment iterations."""
-        ...
 
     async def has_next_iteration(self, iteration: int) -> bool:
         return iteration < await self.get_number_of_iterations()

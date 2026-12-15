@@ -133,7 +133,6 @@ class Camera(base.Camera):
 
         class _Dummy:
             """Provide a minimal stand-in for a libuca camera."""
-            pass
 
         setattr(self.uca, 'enum_values', _Dummy())
 

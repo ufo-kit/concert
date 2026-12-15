@@ -11,7 +11,6 @@ class WeightError(Exception):
 
     """Class for weighing errors."""
 
-    pass
 
 
 class Scales(Device):

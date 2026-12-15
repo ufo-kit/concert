@@ -359,17 +359,14 @@ class Experiment(ManagedRunnable):
 
 class AcquisitionError(Exception):
     """Acquisition-related exceptions."""
-    pass
 
 
 class ConsumerError(Exception):
     """Consumer-related exceptions."""
-    pass
 
 
 class ExperimentError(Exception):
     """Experiment-related exceptions."""
-    pass
 
 
 def remote(corofunc):

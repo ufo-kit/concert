@@ -150,17 +150,14 @@ class StateError(Exception):
 
 class UnitError(ValueError):
     """Raised when an operation is passed value with an incompatible unit."""
-    pass
 
 
 class LimitError(ValueError):
     """Raised when an operation is passed a value that exceeds a limit."""
-    pass
 
 
 class SoftLimitError(LimitError):
     """Raised when a soft limit is hit on the device."""
-    pass
 
 
 class HardLimitError(StateError):
@@ -221,7 +218,6 @@ class SelectionError(Exception):
 class LockError(Exception):
     """Raised when parameter is locked."""
 
-    pass
 
 
 def transition(immediate=None, target=None, state_name='state'):
@@ -1331,7 +1327,10 @@ class AsyncObject(metaclass=AsyncType):
 
     async def __ainit__(self, **kwargs):
         if len(kwargs):
-            raise TypeError(f"Not all arguments were used. Check for correct spelling of keyword arguments. Remaining arguments are {kwargs.keys()}")
+            raise TypeError(
+                "Not all arguments were used. Check for correct spelling of keyword arguments. "
+                f"Remaining arguments are {kwargs.keys()}"
+            )
 
 
 class Parameterizable(AsyncObject, abc.ABC):

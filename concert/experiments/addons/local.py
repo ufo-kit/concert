@@ -395,4 +395,3 @@ class PCOTimestampCheck(base.Addon):
 
 class PCOTimestampCheckError(Exception):
     """Raised when PCO timestamp validation fails."""
-    pass

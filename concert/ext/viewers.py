@@ -156,12 +156,10 @@ class ViewerBase(Parameterizable):
     @abstractmethod
     def _show(self, item):
         """Implementation of pushing *item* to the display queue."""
-        ...
 
     @abstractmethod
     def _make_updater(self):
         """Updater factory method."""
-        ...
 
 
 class PyplotViewer(ViewerBase):
@@ -190,8 +188,10 @@ class PyplotViewer(ViewerBase):
     style = Parameter(help='Line style')
     autoscale = Parameter(help='Autoscale view')
 
-    async def __ainit__(self, *, style: str = "o", plot_kwargs: dict | None = None, autoscale: bool = True, title: str = "",
-                        force: bool = False, **kwargs):
+    async def __ainit__(
+        self, *, style: str = "o", plot_kwargs: dict | None = None,
+        autoscale: bool = True, title: str = "", force: bool = False, **kwargs
+    ):
         await super().__ainit__(force=force, title=title, **kwargs)
         self._autoscale = autoscale
         self._style = style
@@ -341,8 +341,11 @@ class PyplotImageViewer(ImageViewerBase):
 
     colormap = Parameter(help='Colormap')
 
-    async def __ainit__(self, *, imshow_kwargs: dict | None = None, fast: bool = True, limits: str = 'stream',
-                        downsampling: int = 1, title: str = "", show_refresh_rate: bool = False, force: bool = False, **kwargs):
+    async def __ainit__(
+        self, *, imshow_kwargs: dict | None = None, fast: bool = True,
+        limits: str = 'stream', downsampling: int = 1, title: str = "",
+        show_refresh_rate: bool = False, force: bool = False, **kwargs
+    ):
         await super().__ainit__(limits=limits, downsampling=downsampling, title=title,
                                 show_refresh_rate=show_refresh_rate, force=force, **kwargs)
         self._has_colorbar = not fast
@@ -802,7 +805,6 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
     @abstractmethod
     def make_image(self, image):
         """Setup everything and display *image* for the first time."""
-        ...
 
     def update_all(self, image):
         """Update everything which needs to be updated when new *image* arrives."""
@@ -834,7 +836,6 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
     @abstractmethod
     def update_colormap(self, colormap):
         """Update colormap."""
-        ...
 
     def reset(self, *args):
         """Reset state."""

@@ -107,4 +107,3 @@ def _concatenate_ints(sequence):
 
 class TimestampError(Exception):
     """Bad timestamp error."""
-    pass

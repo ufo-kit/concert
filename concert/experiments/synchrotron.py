@@ -328,70 +328,60 @@ class LocalRadiography(imaging.LocalAutoDAQMixin, RadiographyLogic):
     """
     Radiography with local DAQ.
     """
-    pass
 
 
 class RemoteRadiography(imaging.RemoteAutoDAQMixin, RadiographyLogic):
     """
     Radiography with remote DAQ.
     """
-    pass
 
 
 class LocalSteppedTomography(imaging.LocalTriggerDAQMixin, SteppedTomographyLogic):
     """
     Stepped tomography with local DAQ.
     """
-    pass
 
 
 class RemoteSteppedTomography(imaging.RemoteTriggerDAQMixin, SteppedTomographyLogic):
     """
     Stepped tomography with remote DAQ.
     """
-    pass
 
 
 class LocalContinuousTomography(imaging.LocalAutoDAQMixin, ContinuousTomographyLogic):
     """
     Continuous tomography with local DAQ.
     """
-    pass
 
 
 class RemoteContinuousTomography(imaging.RemoteAutoDAQMixin, ContinuousTomographyLogic):
     """
     Continuous tomography with remote DAQ.
     """
-    pass
 
 
 class LocalSteppedSpiralTomography(imaging.LocalTriggerDAQMixin, SteppedSpiralTomographyLogic):
     """
     Stepped spiral tomography with local DAQ.
     """
-    pass
 
 
 class RemoteSteppedSpiralTomography(imaging.RemoteTriggerDAQMixin, SteppedSpiralTomographyLogic):
     """
     Stepped spiral tomography with remote DAQ.
     """
-    pass
 
 
 class LocalContinuousSpiralTomography(imaging.LocalAutoDAQMixin, ContinuousSpiralTomographyLogic):
     """
     Continuous spiral tomography with local DAQ.
     """
-    pass
 
 
 class RemoteContinuousSpiralTomography(imaging.RemoteAutoDAQMixin, ContinuousSpiralTomographyLogic):
     """
     Continuous spiral tomography with remote DAQ.
     """
-    pass
 
 
 class LocalGratingInterferometryStepping(

@@ -253,7 +253,6 @@ class ZmqBase(abc.ABC):
     @abstractmethod
     def _setup_socket(self):
         """Create and connect zmq socket, implementation-specific."""
-        ...
 
 
 class ZmqSender(ZmqBase):
@@ -573,7 +572,6 @@ def is_zmq_endpoint_local(endpoint):
 
 class BroadcastError(Exception):
     """ZmqBroadcaster-related exceptions."""
-    pass
 
 
 class NetworkingError(Exception):

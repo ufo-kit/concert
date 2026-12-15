@@ -205,12 +205,10 @@ class Walker(Parameterizable):
     @abstractmethod
     async def _descend(self, name: str) -> None:
         """Descend to *name*."""
-        ...
 
     @abstractmethod
     async def _ascend(self) -> None:
         """Ascend from current depth."""
-        ...
 
     @abstractmethod
     async def _create_writer(self, producer: AsyncIterable[ArrayLike],
@@ -219,12 +217,10 @@ class Walker(Parameterizable):
         Subclass should provide the implementation for, how the writer should
         be created for asynchronously received data
         """
-        ...
 
     @abstractmethod
     async def _get_current(self) -> str:
         """Fetches the current from internal contex"""
-        ...
 
     async def _get_root(self) -> str:
         """Fetches the root from internal context"""
@@ -300,7 +296,6 @@ class Walker(Parameterizable):
     async def register_logger(self, logger_name: str, log_level: int,
                               file_name: str) -> AsyncLoggingHandlerCloser:
         """Registers a logger with walker device server and provides a remote logging handler"""
-        ...
 
     @abstractmethod
     @background
@@ -313,7 +308,6 @@ class Walker(Parameterizable):
         :param payload: content to write
         :type payload: str
         """
-        ...
 
 
 class DummyWalker(Walker):
@@ -622,7 +616,6 @@ class RemoteDirectoryWalker(Walker):
 
 class StorageError(Exception):
     """Exception related to logical issues with storage"""
-    ...
 
 
 if __name__ == "__main__":

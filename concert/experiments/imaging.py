@@ -521,7 +521,6 @@ class RadiographyLogic(Experiment):
 
         Does nothing in this class.
         """
-        pass
 
     async def _prepare_darks(self):
         """
@@ -537,7 +536,6 @@ class RadiographyLogic(Experiment):
 
         Does nothing in this class.
         """
-        pass
 
     async def _prepare_radios(self):
         """
@@ -569,21 +567,18 @@ class RadiographyLogic(Experiment):
         """
         Abstract method for the generation of the dark images.
         """
-        ...
 
     @abstractmethod
     async def _take_flats(self):
         """
         Abstract method for the generation of the flat images.
         """
-        ...
 
     @abstractmethod
     async def _take_radios(self):
         """
         Abstract method for the generation of the projection images.
         """
-        ...
 
     @abstractmethod
     async def start_sample_exposure(self):
@@ -591,7 +586,6 @@ class RadiographyLogic(Experiment):
         This function must implement in a way that the sample is exposed by radiation, like opening
         a shutter or starting an X-ray tube.
         """
-        ...
 
     @abstractmethod
     async def stop_sample_exposure(self):
@@ -599,7 +593,6 @@ class RadiographyLogic(Experiment):
         This function must implement in a way that the sample is not exposed by radiation, like
         closing a shutter or switching off an X-ray tube.
         """
-        ...
 
 
 class TomographyLogic(RadiographyLogic):
@@ -694,7 +687,6 @@ class TomographyLogic(RadiographyLogic):
         """
         Abstract method for the generation of the projection images.
         """
-        ...
 
 
 class ContinuousTomographyLogic(TomographyLogic):
@@ -984,70 +976,60 @@ class LocalRadiography(LocalAutoDAQMixin, RadiographyLogic):
     """
     Radiography with local DAQ.
     """
-    pass
 
 
 class RemoteRadiography(RemoteAutoDAQMixin, RadiographyLogic):
     """
     Radiography with remote DAQ.
     """
-    pass
 
 
 class LocalSteppedTomography(LocalTriggerDAQMixin, SteppedTomographyLogic):
     """
     Stepped tomography with local DAQ.
     """
-    pass
 
 
 class RemoteSteppedTomography(RemoteTriggerDAQMixin, SteppedTomographyLogic):
     """
     Stepped tomography with remote DAQ.
     """
-    pass
 
 
 class LocalContinuousTomography(LocalAutoDAQMixin, ContinuousTomographyLogic):
     """
     Continuous tomography with local DAQ.
     """
-    pass
 
 
 class RemoteContinuousTomography(RemoteAutoDAQMixin, ContinuousTomographyLogic):
     """
     Continuous tomography with remote DAQ.
     """
-    pass
 
 
 class LocalSteppedSpiralTomography(LocalTriggerDAQMixin, SteppedSpiralTomographyLogic):
     """
     Stepped spiral tomography with local DAQ.
     """
-    pass
 
 
 class RemoteSteppedSpiralTomography(RemoteTriggerDAQMixin, SteppedSpiralTomographyLogic):
     """
     Stepped spiral tomography with remote DAQ.
     """
-    pass
 
 
 class LocalContinuousSpiralTomography(LocalAutoDAQMixin, ContinuousSpiralTomographyLogic):
     """
     Continuous spiral tomography with local DAQ.
     """
-    pass
 
 
 class RemoteContinuousSpiralTomography(RemoteAutoDAQMixin, ContinuousSpiralTomographyLogic):
     """
     Continuous spiral tomography with remote DAQ.
     """
-    pass
 
 
 class LocalGratingInterferometryStepping(
@@ -1062,9 +1044,11 @@ class LocalGratingInterferometryStepping(
     (concert.experiments.addons.local.PhaseGratingSteppingFourierProcessing).
     """
 
-    async def __ainit__(self, *, walker, camera, flat_motor, stepping_motor, flat_position, radio_position, grating_period,
-                        num_darks, stepping_start_position, num_periods=1, num_steps_per_period=16,
-                        propagation_distance=None, separate_runs=False, **kwargs):
+    async def __ainit__(
+        self, *, walker, camera, flat_motor, stepping_motor, flat_position, radio_position,
+        grating_period, num_darks, stepping_start_position, num_periods=1,
+        num_steps_per_period=16, propagation_distance=None, separate_runs=False, **kwargs
+    ):
         """
         :param walker: Walker for the experiment
         :type walker: concert.storage.DirectoryWalker
@@ -1185,7 +1169,6 @@ class LocalGratingInterferometryStepping(
         This function must implement in a way that the sample is exposed by radiation, like opening
         a shutter or starting an X-ray tube.
         """
-        ...
 
     @abstractmethod
     async def stop_sample_exposure(self):
@@ -1193,4 +1176,3 @@ class LocalGratingInterferometryStepping(
         This function must implement in a way that the sample is not exposed by radiation, like
         closing a shutter or switching off an X-ray tube.
         """
-        ...

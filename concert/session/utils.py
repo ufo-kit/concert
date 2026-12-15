@@ -297,7 +297,6 @@ class SubCommand(abc.ABC):
     @abstractmethod
     def run(self, *args, **kwargs):
         """Run the command"""
-        ...
 
 
 def setup_logging(name, to_stream=False, filename=None, loglevel=None):

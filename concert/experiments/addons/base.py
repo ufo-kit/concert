@@ -309,8 +309,10 @@ class OnlineReconstruction(Addon):
 
     slice_directory = Parameter()
 
-    async def __ainit__(self, *, proxy, experiment, acquisitions=None, do_normalization=True, average_normalization=True,
-                        slice_directory='online-slices', viewer=None, **kwargs):
+    async def __ainit__(
+        self, *, proxy, experiment, acquisitions=None, do_normalization=True,
+        average_normalization=True, slice_directory='online-slices', viewer=None, **kwargs
+    ):
         self._proxy = proxy
         self._do_normalization = do_normalization
         self.walker = experiment.walker
@@ -427,17 +429,14 @@ class OnlineReconstruction(Addon):
     @abstractmethod
     async def update_darks(self, *args, **kwargs):
         """Update darks."""
-        ...
 
     @abstractmethod
     async def update_flats(self, *args, **kwargs):
         """Update flats."""
-        ...
 
     @abstractmethod
     async def get_volume_shape(self):
         """Return volume shape."""
-        ...
 
     async def reconstruct(self, *args, **kwargs):
         """Reconstruct a volume from the available projections."""
@@ -463,7 +462,6 @@ class OnlineReconstruction(Addon):
     async def find_parameter(self, parameter, region, metric='sag', z=None, store=False):
         """Find optimal parameter value in the *region* as [from, to, step] based on *metric* at
         height *z* and return it. If *store* is True, save the found value."""
-        ...
 
     @background
     async def find_axis(self, region, z=None, store=False):
@@ -473,7 +471,6 @@ class OnlineReconstruction(Addon):
     @abstractmethod
     async def get_volume(self):
         """Return volume."""
-        ...
 
     @abstractmethod
     async def _get_slice_x(self, index):
@@ -591,4 +588,3 @@ class AddonError(Exception):
 
 class OnlineReconstructionError(Exception):
     """Raised when online reconstruction fails."""
-    pass

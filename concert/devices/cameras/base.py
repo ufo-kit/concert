@@ -84,7 +84,6 @@ LOG = logging.getLogger(__name__)
 class CameraError(Exception):
 
     """Camera specific errors."""
-    pass
 
 
 class Camera(Device):

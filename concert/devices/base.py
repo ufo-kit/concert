@@ -54,4 +54,3 @@ class Device(Parameterizable):
         :meth:`emergency_stop`, which schedules this implementation in the
         background.
         """
-        pass

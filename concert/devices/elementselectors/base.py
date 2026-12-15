@@ -29,5 +29,3 @@ class ElementSelector(Device):
 
 class ElementSelectorError(Exception):
     """ElementSelector related error"""
-
-    pass

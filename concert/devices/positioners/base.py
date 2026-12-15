@@ -234,7 +234,6 @@ class Positioner(Device):
 
 class PositionerError(Exception):
     """Positioning exceptions"""
-    pass
 
 
 def _vectorize(scalar, coordinate):
