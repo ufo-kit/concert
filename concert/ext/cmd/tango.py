@@ -26,7 +26,7 @@ class TangoCommand(SubCommand):
                 'default': 'info'
             },
         }
-        super(TangoCommand, self).__init__('tango', opts)
+        super().__init__('tango', opts)
 
     def run(self, server: str, port: int, database: bool = False, device: [str, None] = None,
             instancelogfile=None, loglevel='info', logfile=None):

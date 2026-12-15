@@ -5,7 +5,7 @@ from concert.tests import TestCase
 class TestLensChanger(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestLensChanger, self).asyncSetUp()
+        await super().asyncSetUp()
         self.lens_changer = await LensChanger()
 
     def test_set_objective(self):

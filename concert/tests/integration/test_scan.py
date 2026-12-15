@@ -16,7 +16,7 @@ def compare_sequences(first_sequence, second_sequence, assertion):
 class TestScan(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestScan, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await LinearMotor()
 
     async def feedback(self):

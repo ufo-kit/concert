@@ -4,7 +4,7 @@ from concert.devices.detectors.dummy import Detector
 
 class TestDetector(TestCase):
     async def asyncSetUp(self):
-        await super(TestDetector, self).asyncSetUp()
+        await super().asyncSetUp()
         self.detector = await Detector()
 
     def test_pixel_size(self):

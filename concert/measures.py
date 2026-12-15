@@ -79,7 +79,7 @@ class SimpleArea(Area):
     """
 
     def __init__(self, flat_1, flat_2):
-        super(SimpleArea, self).__init__(self.object_pixels)
+        super().__init__(self.object_pixels)
         self._flat_1 = flat_1
         self._flat_2 = flat_2
         self.flat_avg = None

@@ -166,7 +166,7 @@ class HardLimitError(StateError):
     """Raised when device goes into hardlimit error state."""
 
     def __init__(self, error_state='hard-limit', msg=None):
-        super(HardLimitError, self).__init__(error_state, msg)
+        super().__init__(error_state, msg)
 
 
 class ParameterError(Exception):
@@ -174,7 +174,7 @@ class ParameterError(Exception):
 
     def __init__(self, parameter):
         msg = f"`{parameter}' is not a parameter"
-        super(ParameterError, self).__init__(msg)
+        super().__init__(msg)
 
 
 class AccessorNotImplementedError(NotImplementedError):
@@ -187,7 +187,7 @@ class ReadAccessError(Exception):
     def __init__(self, parameter):
         LOG.warning("Invalid read access on %s", parameter)
         msg = f"parameter `{parameter}' cannot be read"
-        super(ReadAccessError, self).__init__(msg)
+        super().__init__(msg)
 
 
 class TargetAccessError(Exception):
@@ -196,7 +196,7 @@ class TargetAccessError(Exception):
     def __init__(self, parameter):
         LOG.warning("Invalid read access on %s", parameter)
         msg = f"parameter's `{parameter}' target value cannot be read"
-        super(TargetAccessError, self).__init__(msg)
+        super().__init__(msg)
 
 
 class WriteAccessError(Exception):
@@ -205,7 +205,7 @@ class WriteAccessError(Exception):
     def __init__(self, parameter):
         LOG.warning("Invalid write access on %s", parameter)
         msg = f"parameter `{parameter}' cannot be written"
-        super(WriteAccessError, self).__init__(msg)
+        super().__init__(msg)
 
 
 class SelectionError(Exception):
@@ -214,7 +214,7 @@ class SelectionError(Exception):
     def __init__(self, parameter, value, values):
         LOG.warning("Invalid write access on %s", parameter)
         msg = f"Value `{value}' not in `{values}'"
-        super(SelectionError, self).__init__(msg)
+        super().__init__(msg)
 
 
 class LockError(Exception):
@@ -474,7 +474,7 @@ class State(Parameter):
     """
 
     def __init__(self, default=None, fget=None, fset=None, data=None, check=None, help=None):
-        super(State, self).__init__(fget=fget, help=help)
+        super().__init__(fget=fget, help=help)
         self.default = default
 
     def __set__(self, instance, value):
@@ -497,7 +497,7 @@ class Selection(Parameter):
 
         *iterable* is the list of things, that a selection can be.
         """
-        super(Selection, self).__init__(fget=fget, fset=fset, check=check, help=help)
+        super().__init__(fget=fget, fset=fset, check=check, help=help)
         self.iterable = iterable
 
 
@@ -515,7 +515,7 @@ class Quantity(Parameter):
         *unit* is a Pint quantity. *lower* and *upper* denote soft limits
         between the :class:`.Quantity` values can lie.
         """
-        super(Quantity, self).__init__(fget=fget, fset=fset, fget_target=fget_target, data=data,
+        super().__init__(fget=fget, fset=fset, fget_target=fget_target, data=data,
                                        check=check, help=help)
         self.unit = unit
 
@@ -870,7 +870,7 @@ class QuantityValue(ParameterValue):
     """Value object providing unit conversion and limits for a :class:`Quantity`."""
 
     def __init__(self, instance, quantity):
-        super(QuantityValue, self).__init__(instance, quantity)
+        super().__init__(instance, quantity)
         self._lower = quantity.lower
         self._upper = quantity.upper
         self._external_upper_getter = quantity.external_upper_getter
@@ -1083,7 +1083,7 @@ class QuantityValue(ParameterValue):
 
     @property
     async def info_table(self):
-        table = await super(QuantityValue, self).info_table
+        table = await super().info_table
         table.add_row(["lower", await self.get_lower()])
         table.add_row(["upper", await self.get_upper()])
 
@@ -1102,7 +1102,7 @@ class QuantityValue(ParameterValue):
 
     @background
     async def get(self, wait_on=None):
-        value = await super(QuantityValue, self).get(wait_on=wait_on)
+        value = await super().get(wait_on=wait_on)
 
         if value is not None:
             return self._parameter.convert(value)
@@ -1147,7 +1147,7 @@ class QuantityValue(ParameterValue):
                 raise SoftLimitError(msg.format(value, lower, upper))
 
         converted = self._parameter.convert(value)
-        await super(QuantityValue, self).set(converted, wait_on=wait_on)
+        await super().set(converted, wait_on=wait_on)
 
     @background
     async def wait(self, value, eps=None, sleep_time=1e-1 * q.s, timeout=None):
@@ -1182,7 +1182,7 @@ class SelectionValue(ParameterValue):
     """Descriptor for :class:`.Selection` class."""
 
     def __init__(self, instance, selection):
-        super(SelectionValue, self).__init__(instance, selection)
+        super().__init__(instance, selection)
 
     @background
     async def set(self, value, wait_on=None):
@@ -1194,7 +1194,7 @@ class SelectionValue(ParameterValue):
         if value not in self._parameter.iterable:
             raise SelectionError(self._parameter.name, value, self._parameter.iterable)
 
-        await super(SelectionValue, self).set(value, wait_on=wait_on)
+        await super().set(value, wait_on=wait_on)
 
     @property
     def values(self):
@@ -1221,7 +1221,7 @@ class AsyncType(abc.ABCMeta):
         # Create new class *name* and make sure it does not implement __init__.
         if '__init__' in dct:
             raise TypeError(f"AsyncObject `{name}' must define __ainit__ instead of __init__")
-        cls = super(AsyncType, meta).__new__(meta, name, bases, dct)
+        cls = super().__new__(meta, name, bases, dct)
         if hasattr(cls, '__ainit__'):
             # Copy the signature of __ainit__ to *cls* so that helper functions which pick up on
             # constructor attributes work
@@ -1512,7 +1512,7 @@ class Parameterizable(AsyncObject, abc.ABC):
         if get_event_loop().is_running():
             return super().__repr__()
         else:
-            return '\n'.join([super(Parameterizable, self).__repr__(), str(self)])
+            return '\n'.join([super().__repr__(), str(self)])
 
     def __iter__(self):
         for param in sorted(self._params.values()):

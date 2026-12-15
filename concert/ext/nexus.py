@@ -35,7 +35,7 @@ class Hdf5Walker(Walker):
                 log_dset = hdf5[log_name]
             log_handler = StreamHandler(stream=Hdf5Stream(log_dset))
 
-        super(Hdf5Walker, self).__init__(hdf5, dsetname=dsetname, log=log, log_handler=log_handler)
+        super().__init__(hdf5, dsetname=dsetname, log=log, log_handler=log_handler)
 
     def _descend(self, name):
         if self.exists(name):

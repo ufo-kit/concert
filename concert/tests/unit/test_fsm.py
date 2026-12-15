@@ -169,7 +169,7 @@ class MultipleStateDevice(Device):
 class TestStateMachine(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestStateMachine, self).asyncSetUp()
+        await super().asyncSetUp()
         self.device = await SomeDevice()
 
     async def test_state_per_device(self):

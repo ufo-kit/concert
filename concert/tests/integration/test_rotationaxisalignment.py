@@ -10,7 +10,7 @@ from concert.tests.util.rotationaxis import SimulationCamera
 class TestDummyAlignment(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDummyAlignment, self).asyncSetUp()
+        await super().asyncSetUp()
         self.x_motor = await ContinuousRotationMotor()
         self.y_motor = await ContinuousRotationMotor()
         self.z_motor = await ContinuousRotationMotor()

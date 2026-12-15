@@ -111,7 +111,7 @@ class FileSequenceReader(abc.ABC):
 class TiffSequenceReader(FileSequenceReader):
     def __init__(self, file_prefix, ext='.tif'):
         self._metadata_file = None
-        super(TiffSequenceReader, self).__init__(file_prefix, ext=ext)
+        super().__init__(file_prefix, ext=ext)
 
     def _open_real(self, filename):
         metadata_file_name = os.path.splitext(filename)[0] + ".json"

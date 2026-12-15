@@ -33,7 +33,7 @@ class MockDevice(Device):
 class TestDevice(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDevice, self).asyncSetUp()
+        await super().asyncSetUp()
         self.device = await MockDevice()
 
     async def test_dummies(self):

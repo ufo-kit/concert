@@ -12,7 +12,7 @@ from concert.measures import rotation_axis
 class TestRotationAxisMeasure(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestRotationAxisMeasure, self).asyncSetUp()
+        await super().asyncSetUp()
         self.x_motor = await ContinuousRotationMotor()
         self.y_motor = await ContinuousRotationMotor()
         self.z_motor = await ContinuousRotationMotor()

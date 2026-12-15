@@ -549,7 +549,7 @@ class InitCommand(SubCommand):
                 '--imports': {'help': "Pre-import processes",
                               'metavar': 'modules',
                               'default': ''}}
-        super(InitCommand, self).__init__('init', opts)
+        super().__init__('init', opts)
 
     def run(self, session=None, imports="", force=False):
         if cs.exists(session) and not force:
@@ -565,7 +565,7 @@ class EditCommand(SubCommand):
 
     def __init__(self):
         opts = {'session': {'type': str}}
-        super(EditCommand, self).__init__('edit', opts)
+        super().__init__('edit', opts)
 
     def run(self, session=None):
         if not cs.exists(session):
@@ -585,7 +585,7 @@ class LogCommand(SubCommand):
                             'nargs': '?'},
                 '--follow': {'action': 'store_true',
                              'help': 'Show current log'}}
-        super(LogCommand, self).__init__('log', opts)
+        super().__init__('log', opts)
 
     def run(self, session=None, follow=False):
         logfile = cs.logfile_path()
@@ -627,7 +627,7 @@ class ShowCommand(SubCommand):
                             'nargs': '?',
                             'default': None,
                             'help': "Show details"}}
-        super(ShowCommand, self).__init__('show', opts)
+        super().__init__('show', opts)
 
     def run(self, session=None):
         if session:
@@ -654,7 +654,7 @@ class MoveCommand(SubCommand):
                            'help': "Name of the source session"},
                 'target': {'type': str,
                            'help': "Name of the target session"}}
-        super(MoveCommand, self).__init__('mv', opts)
+        super().__init__('mv', opts)
 
     def run(self, source, target):
         if not cs.exists(source):
@@ -675,7 +675,7 @@ class CopyCommand(SubCommand):
                            'help': "Name of the source session"},
                 'target': {'type': str,
                            'help': "Name of the target session"}}
-        super(CopyCommand, self).__init__('cp', opts)
+        super().__init__('cp', opts)
 
     def run(self, source, target):
         if not cs.exists(source):
@@ -695,7 +695,7 @@ class RemoveCommand(SubCommand):
         opts = {'sessions': {'type': str,
                              'nargs': '+',
                              'metavar': 'session'}}
-        super(RemoveCommand, self).__init__('rm', opts)
+        super().__init__('rm', opts)
 
     def run(self, sessions=None):
         sessions = sessions or []
@@ -717,7 +717,7 @@ class ImportCommand(SubCommand):
                 '--repo': {'action': 'store_true',
                            'help':
                                "Checkout Git repository and import all files"}}
-        super(ImportCommand, self).__init__('import', opts)
+        super().__init__('import', opts)
 
     def run(self, url, force=False, repo=False):
         for u in url:
@@ -790,7 +790,7 @@ class ExportCommand(SubCommand):
     def __init__(self):
         opts = {'name': {'type': str,
                          'help': "Name of the archive"}}
-        super(ExportCommand, self).__init__('export', opts)
+        super().__init__('export', opts)
 
     def run(self, name):
         name = name if name.endswith('.zip') else name + '.zip'
@@ -813,7 +813,7 @@ class StartCommand(SubCommand):
                                            'error', 'critical'],
                                'default': 'info'},
                 '--non-interactive': {'action': 'store_true'}}
-        super(StartCommand, self).__init__('start', opts)
+        super().__init__('start', opts)
 
     def run(self, session=None, filename=None,
             non_interactive=False,
@@ -935,7 +935,7 @@ class DocsCommand(SubCommand):
 
     def __init__(self):
         opts = {'session': {'type': str, 'metavar': 'session'}}
-        super(DocsCommand, self).__init__('docs', opts)
+        super().__init__('docs', opts)
 
     def run(self, session):
         import subprocess

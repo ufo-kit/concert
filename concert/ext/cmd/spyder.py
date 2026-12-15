@@ -8,7 +8,7 @@ class SpyderCommand(SubCommand):
     """Start session using Spyder."""
     def __init__(self):
         opts = {'session': {'type': str}}
-        super(SpyderCommand, self).__init__('spyder', opts)
+        super().__init__('spyder', opts)
 
     def run(self, session):
         from spyderlib import spyder
