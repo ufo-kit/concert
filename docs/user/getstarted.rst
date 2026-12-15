@@ -20,6 +20,73 @@ Now :ref:`start <start-command>` the tutorial session::
 
     $ concert start tutorial
 
+Session profiles and history
+----------------------------
+
+Each named session uses an IPython profile named ``concert_<session>`` in the
+IPython directory (which can be configured with ``IPYTHONDIR``). Its command
+history and IPython settings are separate from those of other sessions. Sessions
+started with ``--filename`` use the filename without its extension as their
+profile name; files with the same basename therefore share a profile.
+
+``concert mv source target`` moves the profile along with the session, preserving
+history and settings. An existing target profile prevents the rename rather
+than being overwritten. ``concert cp`` copies only the session code: the new
+session starts with its own profile. ``concert rm`` deletes the corresponding
+profile, including its history and settings. Stop running instances before
+renaming or removing a session.
+
+Session logging
+---------------
+
+File logging uses a shared ``concert.log``, a ``concert.log.lock`` file, and a
+temporary ``concert.log.rotation`` recovery journal to coordinate writers.
+Do not remove these coordination files while sessions are running.
+All writers of that file must use Concert's shared handler;
+external writers and external log rotation are not coordinated by this lock.
+Use a local filesystem with working inter-process file locks. Network filesystem
+locking and Windows behavior require validation on the deployment platform.
+
+Rotation happens on the first record at or after local midnight. Calendar-day
+scheduling accounts for DST transitions, including 23-hour and 25-hour days;
+there is no background timer and no empty archives are created for idle days.
+Archives include UTC timestamps, for example
+``concert.log.2026-11-01_04-30-00Z``; a numbered suffix prevents overwriting an
+existing archive. Archives preserve the active log's permission bits and are
+not automatically deleted. The shared handler requires ``delay=False``,
+``backupCount=0``, and a positive interval. ``concert log --follow`` continues
+following the active file.
+
+A forward clock jump triggers one rotation and schedules the next midnight. A
+backward clock jump delays rotation until the stored deadline is reached again.
+When upgrading from fixed 24-hour rotation, an existing shared deadline is
+honored once; subsequent deadlines follow midnight scheduling. Restart all
+sessions together when changing scheduling or the system timezone so writers
+use the same configuration.
+If rotation fails, the handler reports the error and attempts to write the
+record to the active log while retaining the lock, provided no committed
+rotation is awaiting recovery. Failed archive copies are removed. If recovery
+cannot complete, new records are not appended because the active file may still
+need truncation; the handler reports this logging failure instead.
+
+On supported local POSIX filesystems, a durable recovery journal records whether
+an archive is being copied or is complete. The archive and journal are
+synchronized before truncating the active log. After process termination, the
+next cooperating writer removes an incomplete copy or finishes the committed
+rotation and deadline update before appending. Recovery also runs when a new
+handler is opened. A crash while reserving an archive or writing an unpublished
+journal can leave an empty archive placeholder or temporary journal file; these
+do not overwrite existing archives or discard active records.
+
+This does not provide exactly-once delivery of individual log calls: a record
+being written when its process terminates can be missing or incomplete.
+Hardware failures, damaged journals, external file changes, and filesystems
+without reliable locking and synchronization are outside these guarantees.
+This log should not be used as the sole durable acquisition record.
+
+Using the session shell
+-----------------------
+
 You will be greeted by an IPython shell loaded with pre-defined devices,
 processes and utilities like the pint_ package for unit calculation. Although,
 this package is primarily used for talking to devices, you can also use it to do

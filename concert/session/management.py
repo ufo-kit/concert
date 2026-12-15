@@ -6,6 +6,8 @@ import ast
 import os
 import sys
 import shutil
+from IPython.core.profiledir import ProfileDir, ProfileDirError
+from IPython.paths import get_ipython_dir
 
 _CACHED_PATH = None
 
@@ -87,14 +89,36 @@ def create(session, imports=()):
 
 
 def remove(session):
-    """Remove a *session*."""
+    """Remove a *session* and the corresponding profile directory."""
     if exists(session):
         os.unlink(path(session))
+    try:
+        profile_folder = ProfileDir.find_profile_dir_by_name(get_ipython_dir(),
+                                                             f"concert_{session}")
+        shutil.rmtree(profile_folder.location)
+    except ProfileDirError:
+        # This can happen if the session was created with an older version or was never started.
+        pass
 
 
 def move(source, target):
-    """Move *source* to *target*."""
-    os.rename(path(source), path(target))
+    """Move *source* to *target*, preserving its IPython profile."""
+    if os.path.lexists(path(target)):
+        raise FileExistsError(f'Target session already exists: {path(target)}')
+    profile_root = get_ipython_dir()
+    source_profile = os.path.join(profile_root, f'profile_concert_{source}')
+    target_profile = os.path.join(profile_root, f'profile_concert_{target}')
+    if os.path.lexists(target_profile):
+        raise FileExistsError(f'Target session profile already exists: {target_profile}')
+    moved_profile = os.path.isdir(source_profile)
+    if moved_profile:
+        os.rename(source_profile, target_profile)
+    try:
+        os.rename(path(source), path(target))
+    except Exception:
+        if moved_profile:
+            os.rename(target_profile, source_profile)
+        raise
 
 
 def copy(source, target):
