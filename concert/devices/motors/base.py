@@ -119,7 +119,7 @@ class LinearMotor(_PositionMixin):
                                     target=['hard-limit', 'standby']))
 
 
-class _VelocityMixin(object):
+class _VelocityMixin:
 
     """
     Provides velocity calculation for continuous motors

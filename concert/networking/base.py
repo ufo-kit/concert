@@ -16,7 +16,7 @@ from concert.quantities import q
 LOG = logging.getLogger(__name__)
 
 
-class SocketConnection(object):
+class SocketConnection:
 
     """A two-way socket connection. *return_sequence* is a string appended
     after every command indicating the end of it, the default value

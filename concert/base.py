@@ -312,7 +312,7 @@ def check(source: Union[str, List[str]] = '*', target: Union[str, List[str]] = '
     return wrapped
 
 
-class Parameter(object):
+class Parameter:
     """A parameter with getter and setter.
 
     Parameters are similar to normal Python properties and can additionally
@@ -667,7 +667,7 @@ def quantity(unit=None, lower=None, upper=None, data=None, check=None, help=None
     return wrapper
 
 
-class ParameterValue(object):
+class ParameterValue:
     """Value object of a :class:`.Parameter`."""
 
     def __init__(self, instance, parameter):

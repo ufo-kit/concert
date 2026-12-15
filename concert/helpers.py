@@ -22,7 +22,7 @@ from concert.quantities import q
 LOG = logging.getLogger(__name__)
 
 
-class Bunch(object):
+class Bunch:
     """Encapsulate a list or dictionary to provide attribute-like access.
 
     Common use cases look like this::
@@ -101,7 +101,7 @@ def measure(func=None, return_result=False):
         return functools.partial(measure, return_result=return_result)
 
 
-class _Structure(object):
+class _Structure:
 
     """Validate arguments against an expected structure."""
     def __init__(self, func, e_args, f_args, f_defaults, e_keywords):
@@ -180,7 +180,7 @@ class _Structure(object):
             )
 
 
-class expects(object):
+class expects:
     """
     Decorator which determines expected arguments for the function
     and also check correctness of given arguments. If input arguments differ from
@@ -217,7 +217,7 @@ class expects(object):
         return self.func
 
 
-class Numeric(object):
+class Numeric:
     """Describe an expected numeric argument."""
     __name__ = "Numeric"
 

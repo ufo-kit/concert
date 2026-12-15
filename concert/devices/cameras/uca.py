@@ -131,7 +131,7 @@ class Camera(base.Camera):
         if parameters:
             self.install_parameters(parameters)
 
-        class _Dummy(object):
+        class _Dummy:
             """Provide a minimal stand-in for a libuca camera."""
             pass
 

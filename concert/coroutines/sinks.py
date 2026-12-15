@@ -10,7 +10,7 @@ from concert.coroutines.base import background
 LOG = logging.getLogger(__name__)
 
 
-class Result(object):
+class Result:
     """
     The object is callable and when called it becomes a coroutine which accepts
     items and stores them in a variable which allows the user to obtain the
@@ -60,7 +60,7 @@ async def count(producer):
     return i
 
 
-class Accumulate(object):
+class Accumulate:
     """Accumulate items in a list or a numpy array if *shape* is given, *dtype* is the data type. If
     *reset_on_call* is True, the saved values will be overwritten every time the accumulator is
     called, otherwise they will be appended.

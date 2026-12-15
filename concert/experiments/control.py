@@ -4,7 +4,7 @@ from abc import abstractmethod
 from concert.coroutines.base import background
 
 
-class ClosedLoop(object):
+class ClosedLoop:
     """An abstract feedback loop which acquires data, analyzes it on-line and provides feedback to
     the experiment. The data acquisition procedure is done iteratively until the result of some
     metric converges to a satisfactory value. Schematically, the class is doing the following in an

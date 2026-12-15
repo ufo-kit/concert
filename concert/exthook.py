@@ -7,7 +7,7 @@ Ronacher and licensed under BSD license.
 import sys
 
 
-class ExtensionImporter(object):
+class ExtensionImporter:
 
     """Import optional Concert extensions by their public names."""
     def __init__(self, wrapper_module):

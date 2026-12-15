@@ -35,7 +35,7 @@ from concert.imageprocessing import filter_low_frequencies
 LOG = logging.getLogger(__name__)
 
 
-class PluginManager(object):
+class PluginManager:
 
     """Plugin manager that initializes new tasks."""
 
@@ -51,7 +51,7 @@ class PluginManager(object):
         return task
 
 
-class InjectProcess(object):
+class InjectProcess:
 
     """Process to inject NumPy data into a UFO processing graph.
 
@@ -233,7 +233,7 @@ class FlatCorrect(InjectProcess):
             first = False
 
 
-class GeneralBackprojectArgs(object):
+class GeneralBackprojectArgs:
 
     """Data class holding arguments for tofu."""
 

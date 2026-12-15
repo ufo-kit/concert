@@ -73,7 +73,7 @@ class Hdf5Walker(Walker):
             i += 1
 
 
-class Hdf5Stream(object):
+class Hdf5Stream:
     """A stream for logging output into an hdf5 file. *dataset* is the dataset of the file to which
     the log output will be written as plain text. The dataset must be resizable and accept plain
     text.

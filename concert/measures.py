@@ -10,7 +10,7 @@ from concert.quantities import q
 LOG = logging.getLogger(__name__)
 
 
-class DummyGradientMeasure(object):
+class DummyGradientMeasure:
 
     """Gradient measure that returns a quadratic fall-off of *parameter* from
     *max_position*."""
@@ -29,7 +29,7 @@ class DummyGradientMeasure(object):
         return -result if self.negative else result
 
 
-class Area(object):
+class Area:
 
     r"""
     Area measures how much of the whole image is covered by an object.
