@@ -1,9 +1,11 @@
 import asyncio
-import time
-from itertools import product
-from functools import reduce
-import numpy as np
 import logging
+import time
+from functools import reduce
+from itertools import product
+
+import numpy as np
+
 from concert.coroutines.base import background, broadcast
 from concert.coroutines.sinks import Result
 from concert.quantities import q

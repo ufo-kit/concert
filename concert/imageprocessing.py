@@ -4,9 +4,11 @@ backprojection, flat field correction and other operations on images.
 """
 
 import asyncio
-import numpy as np
 import logging
+
+import numpy as np
 from scipy.signal import fftconvolve
+
 from concert.coroutines.base import background, run_in_executor
 from concert.quantities import q
 

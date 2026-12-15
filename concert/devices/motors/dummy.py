@@ -1,11 +1,13 @@
 """Motor Dummy."""
 import asyncio
 import logging
+
+import numpy as np
+
 from concert.base import HardLimitError, Quantity, Parameterizable
 from concert.coroutines.base import start
-from concert.quantities import q
 from concert.devices.motors import base
-import numpy as np
+from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
 MOVEMENT_TIME_STEPS = 0.01 * q.s

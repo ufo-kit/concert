@@ -1,11 +1,11 @@
 """PCO cameras implementation."""
 
-from datetime import datetime
-import numpy as np
 import logging
+from datetime import datetime
+
+import numpy as np
 
 from concert.coroutines.base import background
-
 from concert.devices.cameras.uca import Camera as UcaCamera
 from concert.helpers import ImageWithMetadata
 

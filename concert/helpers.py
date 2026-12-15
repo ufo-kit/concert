@@ -2,19 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
+import inspect
+import logging
 import os
 import time
-import inspect
-import functools
-import logging
-import zmq
-import concert.config
 from dataclasses import dataclass, field
 from typing import Any
-from pint.errors import DimensionalityError
-from concert.quantities import q
 
 import numpy as np
+import zmq
+from pint.errors import DimensionalityError
+
+import concert.config
+from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
 

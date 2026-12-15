@@ -2,12 +2,14 @@
 import numpy as np
 from tango import DebugIt, CmdArgType, PipeWriteType
 from tango.server import command, pipe
-from .base import TangoRemoteProcessing
+
+from concert.config import DISTRIBUTED_TANGO_TIMEOUT
 from concert.coroutines.base import async_generate
 from concert.ext.ufo import GeneralBackprojectManager, LocalGeneralBackprojectArgs
 from concert.networking.base import get_tango_device, ZmqSender
 from concert.storage import RemoteDirectoryWalker
-from concert.config import DISTRIBUTED_TANGO_TIMEOUT
+
+from .base import TangoRemoteProcessing
 
 MAX_DIM = 100000
 

@@ -1,10 +1,12 @@
 import asyncio
-import concert.config
 import functools
 import inspect
-import queue
 import logging
+import queue
 import time
+
+import concert.config
+
 from concert.config import AIODEBUG
 from concert.helpers import PrioItem
 from concert.quantities import q

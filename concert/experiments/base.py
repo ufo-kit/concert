@@ -8,13 +8,13 @@ import functools
 import inspect
 import logging
 import time
+from functools import partial
 
+from concert.base import RunnableParameterizable
 from concert.coroutines.base import background, broadcast, start
 from concert.coroutines.sinks import count
 from concert.progressbar import wrap_iterable
-from concert.base import RunnableParameterizable
 from concert.runnable import ManagedRunnable
-from functools import partial
 
 
 LOG = logging.getLogger(__name__)

@@ -1,10 +1,12 @@
 """
 Tango server for benchmarking zmq transfers.
 """
+from PyTango.server import command
+from tango import DebugIt
+
 from concert.helpers import PerformanceTracker
 from concert.quantities import q
-from tango import DebugIt
-from PyTango.server import command
+
 from .base import TangoRemoteProcessing
 
 

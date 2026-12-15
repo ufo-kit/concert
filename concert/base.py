@@ -2,15 +2,16 @@
 """Core module Parameters"""
 import abc
 import asyncio
-import numpy as np
-import logging
 import functools
 import inspect
+import logging
 import types
 from typing import List, Union
 
-from concert.helpers import memoize, get_state_from_awaitable
+import numpy as np
+
 from concert.coroutines.base import background, get_event_loop, run_in_loop, wait_until
+from concert.helpers import memoize, get_state_from_awaitable
 from concert.quantities import q
 
 

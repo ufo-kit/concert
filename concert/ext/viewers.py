@@ -1,14 +1,16 @@
 """Opening images in external programs."""
 import abc
-from collections.abc import Iterable
-import multiprocessing as mp
-import numpy as np
+import logging
 import os
 import time
-import logging
 from abc import abstractmethod
+from collections.abc import Iterable
+import multiprocessing as mp
 from queue import Empty
 from typing import Callable
+
+import numpy as np
+
 from concert.base import Parameterizable, Parameter
 from concert.coroutines.base import background, run_in_executor
 from concert.quantities import q

@@ -1,15 +1,17 @@
 """Connection protocols for network communication."""
 import abc
-from abc import abstractmethod
 import asyncio
 import logging
-import numpy as np
 import time
+from abc import abstractmethod
+
+import numpy as np
 import zmq
 import zmq.asyncio
-from concert.quantities import q
+
 from concert.config import AIODEBUG, PERFDEBUG
 from concert.helpers import ImageWithMetadata
+from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
 

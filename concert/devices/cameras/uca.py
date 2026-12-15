@@ -4,14 +4,16 @@ Cameras supported by the libuca library.
 import asyncio
 import functools
 import logging
-import numpy as np
 import struct
 import weakref
-from concert.coroutines.base import run_in_executor
-from concert.quantities import q
+
+import numpy as np
+
 from concert.base import Parameter, Quantity
-from concert.helpers import Bunch, CommData
+from concert.coroutines.base import run_in_executor
 from concert.devices.cameras import base
+from concert.helpers import Bunch, CommData
+from concert.quantities import q
 
 
 LOG = logging.getLogger(__name__)

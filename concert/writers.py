@@ -1,10 +1,11 @@
 """Image writers for uniform acces by :func:`.storage.write_images`"""
-import json
 import abc
-from abc import abstractmethod
-from concert.helpers import ImageWithMetadata
+import json
 import os
+from abc import abstractmethod
+
 from concert import config
+from concert.helpers import ImageWithMetadata
 
 
 class ImageWriter(abc.ABC):
