@@ -1,0 +1,104 @@
+name: Pylint
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: read
+
+jobs:
+  pylint:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.14"]
+        pylint-version: ["~=3.3", "~=4.0"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pytest "pylint${{ matrix.pylint-version }}"
+      - name: Test Pylint integration
+        run: python -m pytest concert/tests/unit/test_pylint.py
+      - name: Check Concert-specific rules
+        run: |
+          python -m pylint --disable=all \
+            --enable=ainit-positional-arguments,ainit-must-be-async,ainit-super-positional-arguments,ainit-missing-super-call,parameter-accessor-must-be-async,parameter-accessor-signature,parameter-accessor-without-parameter \
+            $(git ls-files 'concert/*.py' 'concert/**/*.py' ':!:concert/tests/**')
+      - name: Lint Pylint integration
+        run: python -m pylint concert/pylint/parameterizable.py concert/tests/unit/test_pylint.py
+
+  differential-pylint:
+    name: Pylint on changed lines
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . "pylint~=4.0"
+      - name: Install reviewdog
+        uses: reviewdog/action-setup@v1
+        with:
+          reviewdog_version: latest
+      - name: Run full Pylint analysis
+        run: |
+          mapfile -t files < <(git ls-files 'concert/*.py' 'concert/**/*.py' ':!:concert/tests/**' ':!:concert/ext/tifffile.py')
+          python -m pylint "${files[@]}" \
+            --msg-template='{path}:{line}:{column}: {msg_id} {msg} ({symbol})' \
+            --reports=no \
+            --score=no \
+            --exit-zero \
+            > pylint.txt
+      - name: Report diagnostics on changed lines
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          reviewdog \
+            -efm='%f:%l:%c: %t%n %m' \
+            -name="Pylint (changed lines)" \
+            -reporter=local \
+            -filter-mode=added \
+            -fail-level=none \
+            -diff="git diff ${BASE_SHA}...${HEAD_SHA}" \
+            < pylint.txt > pylint-changed.txt
+
+          reviewdog \
+            -efm='%f:%l:%c: %t%n %m' \
+            -name="Pylint (changed lines)" \
+            -reporter=github-pr-check \
+            -filter-mode=added \
+            -fail-level=none \
+            -diff="git diff ${BASE_SHA}...${HEAD_SHA}" \
+            < pylint.txt
+      - name: Write job summary
+        if: always()
+        run: |
+          diagnostics=$(grep -cE '^[^:]+:[0-9]+:[0-9]+:' pylint.txt || true)
+          changed=$(grep -cE '^[^:]+:[0-9]+:[0-9]+:' pylint-changed.txt || true)
+          echo '## Differential Pylint' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "Pylint produced **${diagnostics}** diagnostics in the analyzed project files." >> "$GITHUB_STEP_SUMMARY"
+          echo "Reviewdog found **${changed}** diagnostics on lines added by this pull request." >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo 'Reviewdog annotations are limited to lines added by this pull request.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'This report is currently informational and does not fail the build.' >> "$GITHUB_STEP_SUMMARY"

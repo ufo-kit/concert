@@ -43,5 +43,9 @@ setup(
         'pyzmq>=23.2.1',
         'psutil'
     ],
+    extras_require={
+        'pylint': ['pylint>=3.3,<5'],
+        'dev': ['pre-commit', 'pylint>=3.3,<5'],
+    },
     test_suite='concert.tests',
 )
