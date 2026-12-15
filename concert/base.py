@@ -1129,7 +1129,12 @@ class QuantityValue(ParameterValue):
 
     @background
     async def get(self, wait_on=None):
-        value = await super(QuantityValue, self).get(wait_on=wait_on)
+        task = super(QuantityValue, self).get(wait_on=wait_on)
+        value = await task
+        if getattr(task, '_concert_read_cancelled', False):
+            # ParameterValue.get() preserves its historical None return on
+            # cancellation. Carry its marker through this background wrapper.
+            asyncio.current_task()._concert_read_cancelled = True
 
         if value is not None:
             return self._parameter.convert(value)

@@ -10,6 +10,51 @@ from concert.tests import TestCase
 
 
 class TestController(TestCase):
+    async def test_cancelled_quantity_reads_preserve_last_observation(self):
+        from concert.session.utils import abort_awaiting
+
+        started = asyncio.Event()
+
+        class Device(Parameterizable):
+            position = Quantity(q.mm)
+
+            async def _get_position(self):
+                if self.block:
+                    started.set()
+                    await asyncio.Event().wait()
+                return self.result
+
+        device = await Device()
+        device.block = False
+        device.result = 2 * q.mm
+        controller = ParameterController(device['position'])
+        await controller.read()
+        timestamp = controller.last_read_at
+        events = []
+        controller.subscribe(lambda event, controller: events.append(event))
+
+        for cancel in (controller.cancel_read, abort_awaiting):
+            started.clear()
+            events.clear()
+            device.block = True
+            task = controller.request('read')
+            await started.wait()
+            cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            assert task.cancelled()
+            assert controller.value == 2 * q.mm
+            assert controller.last_read_at == timestamp
+            assert 'cancelled' in events
+            assert 'value' not in events and 'metadata' not in events
+
+        # An actual None result is still a successful quantity read.
+        device.block = False
+        device.result = None
+        await controller.read()
+        assert controller.value is None
+        assert 'value' in events and 'metadata' in events
+        await controller.shutdown()
+
     async def test_reads_without_task_cancelling_api(self):
         from concert.session.utils import abort_awaiting
 
