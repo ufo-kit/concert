@@ -275,8 +275,6 @@ class GeneralBackprojectArgs:
 
 class LocalGeneralBackprojectArgs(GeneralBackprojectArgs):
     """Provide local access to backprojection arguments."""
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
 
     async def set_reco_arg(self, arg, value):
         """Set a reconstruction argument."""

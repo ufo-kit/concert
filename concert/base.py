@@ -1203,9 +1203,6 @@ class QuantityValue(ParameterValue):
 class SelectionValue(ParameterValue):
     """Descriptor for :class:`.Selection` class."""
 
-    def __init__(self, instance, selection):
-        super().__init__(instance, selection)
-
     @background
     async def set(self, value, wait_on=None):
         """
