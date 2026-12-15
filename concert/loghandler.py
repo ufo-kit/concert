@@ -52,9 +52,11 @@ class LoggingHandler(logging.FileHandler):
         self.setFormatter(logging.Formatter(fmt))
 
     async def aflush(self) -> None:
+        """Flush pending log records asynchronously."""
         super().flush()
 
     async def aclose(self) -> None:
+        """Flush and close the log handler asynchronously."""
         super().close()
 
 
@@ -108,10 +110,12 @@ class RemoteLoggingHandler(logging.Handler):
             raise RuntimeError("event loop unavailable")
 
     async def aflush(self) -> None:
+        """Flush pending log records asynchronously."""
         await asyncio.gather(*self._tasks)
         super().flush()
 
     async def aclose(self) -> None:
+        """Flush and close the log handler asynchronously."""
         await self.aflush()
         await self._device.deregister_logger(self._log_path)
         super().close()

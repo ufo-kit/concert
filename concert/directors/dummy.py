@@ -1,3 +1,5 @@
+"""Dummy experiment director implementations."""
+
 import logging
 from concert.directors.base import FixedIterationDirector
 

@@ -1,3 +1,5 @@
+"""General-purpose helper classes and functions."""
+
 from __future__ import annotations
 
 import asyncio
@@ -101,6 +103,7 @@ def measure(func=None, return_result=False):
 
 class _Structure(object):
 
+    """Validate arguments against an expected structure."""
     def __init__(self, func, e_args, f_args, f_defaults, e_keywords):
         self.func = func
         self.e_args = e_args
@@ -215,6 +218,7 @@ class expects(object):
 
 
 class Numeric(object):
+    """Describe an expected numeric argument."""
     __name__ = "Numeric"
 
     def __init__(self, dimension, units=None):
@@ -296,6 +300,7 @@ def linspace(start, stop, num, endpoint=True):
 
 
 async def get_state_from_awaitable(awaitable) -> str:
+    """Return state from awaitable."""
     if awaitable is None:
         return 'standby'
     task = asyncio.ensure_future(awaitable)
@@ -364,9 +369,11 @@ class ImageWithMetadata(np.ndarray):
         return obj
 
     def convert(self):
+        """Convert the value to the configured representation."""
         return self._convert(True)
 
     def convert_back(self):
+        """Convert back."""
         return self._convert(False)
 
 
@@ -393,6 +400,7 @@ class PerformanceTracker:
         return self
 
     def lap(self, name=None, final=False):
+        """Record and return the elapsed time for a named lap."""
         duration = time.perf_counter() * q.s - self.start
 
         if final:
@@ -438,6 +446,7 @@ class CommData:
 
     @property
     def server_endpoint(self) -> str:
+        """Return the server-side endpoint URI."""
         if self.protocol == "ipc":
             return f"{self.protocol}://{self.host}"
         else:
@@ -445,6 +454,7 @@ class CommData:
 
     @property
     def client_endpoint(self) -> str:
+        """Return the client-side endpoint URI."""
         if self.protocol == "ipc":
             return f"{self.protocol}://{self.host}"
         else:
@@ -464,6 +474,7 @@ class CommData:
 
 
 def get_basename(filename):
+    """Return basename."""
     if filename.endswith(os.sep):
         filename = filename[:-1]
 

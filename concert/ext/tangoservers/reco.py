@@ -118,21 +118,25 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt()
     @command()
     async def reset_manager(self):
+        """Reset manager."""
         return await self._manager.reset()
 
     @DebugIt()
     @command(dtype_out=str)
     async def get_manager_state(self):
+        """Return manager state."""
         return await self._manager.get_state()
 
     @DebugIt()
     @command()
     async def update_darks(self):
+        """Update darks."""
         await self._process_stream(self._manager.update_darks(self._receiver.subscribe()))
 
     @DebugIt()
     @command()
     async def update_flats(self):
+        """Update flats."""
         await self._process_stream(self._manager.update_flats(self._receiver.subscribe()))
 
     @DebugIt()
@@ -180,21 +184,25 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt(show_args=True)
     @command(dtype_in=str)
     async def reconstruct(self, slice_directory):
+        """Reconstruct a volume from the available projections."""
         await self._reconstruct(cached=False, slice_directory=slice_directory)
 
     @DebugIt(show_args=True)
     @command(dtype_in=str)
     async def rereconstruct(self, slice_directory):
+        """Reconstruct the volume again from cached projections."""
         await self._reconstruct(cached=True, slice_directory=slice_directory)
 
     @DebugIt()
     async def write_find_parameter_args(self, args):
+        """Write find parameter args."""
         _name, blob = args
         self._find_args = {arg["name"]: arg["value"] for arg in blob}
         self.debug_stream("find arguemnts: %s", self._find_args)
 
     @DebugIt(show_ret=True)
     async def read_find_parameter_args(self):
+        """Read find parameter args."""
         if not self._find_args:
             raise RuntimeError("Arguemnts not set")
         return "find_parameter_args", self._find_args
@@ -202,6 +210,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt(show_ret=True)
     @command(dtype_out=float, doc_out="Found rotation axis")
     async def find_parameter(self):
+        """Find parameter."""
         if not self._find_args:
             raise RuntimeError("Arguemnts not set")
 
@@ -218,6 +227,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt(show_ret=True)
     @command(dtype_out=(int,))
     def get_volume_shape(self):
+        """Return volume shape."""
         if self._manager.volume is None:
             raise RuntimeError("Volume not available yet")
         return self._manager.volume.shape
@@ -225,6 +235,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt()
     @command(dtype_in=int, dtype_out=(np.float32,))
     def get_slice_x(self, index):
+        """Return slice x."""
         if self._args.slice_metric:
             raise RuntimeError("x slice accessible only when slice_metric is not specified")
         return self._manager.volume[:, :, index].flatten()
@@ -232,6 +243,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt()
     @command(dtype_in=int, dtype_out=(np.float32,))
     def get_slice_y(self, index):
+        """Return slice y."""
         if self._args.slice_metric:
             raise RuntimeError("y slice accessible only when slice_metric is not specified")
         return self._manager.volume[:, index, :].flatten()
@@ -239,6 +251,7 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt()
     @command(dtype_in=int, dtype_out=(np.float32,))
     def get_slice_z(self, index):
+        """Return slice z."""
         if self._args.slice_metric:
             raise RuntimeError("z slice accessible only when slice_metric is not specified")
         return self._manager.volume[index].flatten()
@@ -254,16 +267,19 @@ class TangoOnlineReconstruction(TangoRemoteProcessing):
     @DebugIt()
     @command(dtype_out=(str,))
     async def get_z_parameters(self):
+        """Return z parameters."""
         return await self._args.get_reco_arg("z_parameters")
 
     @DebugIt()
     @command(dtype_out=(str,))
     async def get_slice_metrics(self):
+        """Return slice metrics."""
         return await self._args.get_reco_arg("slice_metrics")
 
     @DebugIt()
     @command(dtype_out=(str,))
     async def get_parameters(self):
+        """Return flattened reconstruction parameter descriptions."""
         result = []
         for param, doc in await self._args.get_parameters():
             result.append(param)

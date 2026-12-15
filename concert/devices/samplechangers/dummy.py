@@ -6,6 +6,7 @@ from concert.devices.samplechangers import base
 
 class SampleChanger(base.SampleChanger):
 
+    """Provide a dummy sample changer."""
     sample = Selection([None, 1, 2])
 
     async def __ainit__(self, **kwargs):

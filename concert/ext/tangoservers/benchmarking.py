@@ -22,19 +22,23 @@ class TangoBenchmarker(TangoRemoteProcessing):
     @DebugIt()
     @command(dtype_in=str, dtype_out=float)
     def get_duration(self, acquisition_name):
+        """Return duration."""
         return self._durations[acquisition_name]
 
     @DebugIt()
     @command(dtype_in=str)
     async def start_timer(self, acq_name):
+        """Start timer."""
         await self._process_stream(self.consume(acq_name))
 
     @DebugIt()
     @command()
     async def reset(self):
+        """Reset the accumulated state."""
         self._durations = {}
 
     async def consume(self, acq_name):
+        """Consume the incoming data stream."""
         total_bytes = 0
         with PerformanceTracker() as pt:
             async for image in self._receiver.subscribe():

@@ -33,6 +33,7 @@ class FileSequenceReader(abc.ABC):
         self.close()
 
     async def read_range(self, start=0, stop=None, step=1):
+        """Read range."""
         if stop is None:
             stop = self.num_images
         if stop > self.num_images:
@@ -46,6 +47,7 @@ class FileSequenceReader(abc.ABC):
 
     @property
     def num_images(self):
+        """Return the total number of available images."""
         num = 0
         for filename in self._filenames:
             num += self._get_num_images_in_file(filename)
@@ -53,6 +55,7 @@ class FileSequenceReader(abc.ABC):
         return num
 
     def read(self, index):
+        """Read the image at the requested index."""
         if index < 0:
             # Enables negative indexing
             index += self.num_images
@@ -77,6 +80,7 @@ class FileSequenceReader(abc.ABC):
             self._filename = filename
 
     def close(self):
+        """Close the reader or writer and release its resources."""
         if self._filename:
             self._close_real()
             self._file = None
@@ -109,6 +113,7 @@ class FileSequenceReader(abc.ABC):
 
 
 class TiffSequenceReader(FileSequenceReader):
+    """Read image sequences stored as TIFF files."""
     def __init__(self, file_prefix, ext='.tif'):
         self._metadata_file = None
         super().__init__(file_prefix, ext=ext)
@@ -143,4 +148,5 @@ class TiffSequenceReader(FileSequenceReader):
 
 
 class SequenceReaderError(Exception):
+    """Raised when sequence reader fails."""
     pass

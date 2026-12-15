@@ -1,3 +1,5 @@
+"""Utilities and commands for managing Concert sessions."""
+
 import asyncio
 import logging
 from logging.handlers import TimedRotatingFileHandler
@@ -288,6 +290,7 @@ class SubCommand(abc.ABC):
 
 
 def setup_logging(name, to_stream=False, filename=None, loglevel=None):
+    """Configure session logging and return its handler."""
     logformat = '[%(asctime)s] %(levelname)s: %(name)s: {}: %(message)s'
     formatter = logging.Formatter(logformat.format(name))
     logger = logging.getLogger()
@@ -518,6 +521,7 @@ except Exception as e:
 
 
 def delete_lock_file(lockfile):
+    """Remove a session lock file if it exists."""
     if os.path.exists(lockfile):
         os.remove(lockfile)
         LOG.debug("Removed lock file %s", lockfile)
@@ -530,6 +534,7 @@ def get_prompt_config(path):
     session_name = os.path.splitext(os.path.basename(path))[0]
 
     class MyPrompt(Prompts):
+        """Render the prompt for the active session."""
         def in_prompt_tokens(self, cli=None):
             return [(Token, session_name), (Token.Prompt, ' > ')]
 
@@ -893,6 +898,7 @@ class StartCommand(SubCommand):
             self.run_shell(path=path, session=session, lockfiles=lockfiles)
 
     def run_shell(self, path=None, session=None, lockfiles=None):
+        """Run shell."""
         import IPython
         import traitlets.config
 

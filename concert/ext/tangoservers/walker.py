@@ -98,9 +98,11 @@ class TangoRemoteWalker(TangoRemoteProcessing):
             self.__class__.__name__, self.get_state(), self.get_current())
 
     def get_current(self) -> str:
+        """Return the current directory."""
         return self._current
 
     def set_current(self, path: str) -> None:
+        """Set current."""
         self._current = path
         self.info_stream(
             "%s has set current directory to: %s, with state: %s",
@@ -108,9 +110,11 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         )
 
     def get_root(self) -> str:
+        """Return the root directory."""
         return self._root
 
     def set_root(self, path: str) -> None:
+        """Set root."""
         self._root = path
         self._create_dir(directory=self._root)
         self.info_stream(
@@ -119,6 +123,7 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         )
 
     def set_writer_class(self, klass: str) -> None:
+        """Select the writer implementation by class name."""
         # NOTE: With our current implementation we make this strong assertion.
         # We also take note that this approach is rather rigid and needs to be
         # reconsidered in future.
@@ -126,17 +131,21 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         self._writer = getattr(writers, klass)
 
     def set_dsetname(self, dsetname: str) -> None:
+        """Set the data-set naming pattern."""
         self._dsetname = dsetname
 
     def set_bytes_per_file(self, val: int) -> None:
+        """Set the maximum number of bytes per output file."""
         self._bytes_per_file = val
 
     def set_start_index(self, idx: int) -> None:
+        """Set the first output image index."""
         self._start_index = idx
 
     @DebugIt()
     @command(dtype_in=str)
     def descend(self, name: str) -> None:
+        """Descend into a child directory."""
         assert self._current is not None
         new_path: str = os.path.join(self._current, name)
         self._create_dir(directory=new_path)
@@ -149,6 +158,7 @@ class TangoRemoteWalker(TangoRemoteProcessing):
     @DebugIt()
     @command()
     def ascend(self) -> None:
+        """Ascend to the parent directory."""
         if self._current == self._root:
             raise StorageError(f"Cannot break out of `{self._root}'.")
         self._current = os.path.dirname(self._current)
@@ -164,11 +174,13 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         doc_in="path(s) to check if they exist"
     )
     def exists(self, paths: str) -> bool:
+        """Return whether the requested path exists."""
         return os.path.exists(os.path.join(self._current, *paths))
 
     @DebugIt(show_args=True)
     @command(dtype_in=str)
     async def write_sequence(self, name):
+        """Write sequence."""
         walker = await DirectoryWalker(
             writer=self._writer,
             dsetname=self._dsetname,
@@ -191,6 +203,7 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         doc_out="absolute log file path as an identifier for the logger"
     )
     async def register_logger(self, args: Tuple[str, str, str]) -> str:
+        """Register a file logger and return its identifier."""
         logger_name, log_level, file_name = args[0], int(args[1]), args[2]
         log_path: str = os.path.join(self._current, file_name)
         handler = logging.FileHandler(log_path)
@@ -206,6 +219,7 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         doc_in="unique identifier for logger"
     )
     async def deregister_logger(self, log_path: str) -> None:
+        """Deregister and close a file logger."""
         if log_path in self._loggers and log_path in self._log_handlers:
             self._loggers[log_path].removeHandler(self._log_handlers[log_path])
         self._log_handlers[log_path].close()
@@ -218,6 +232,7 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         doc_in="payload for logging, includes log_path as identifier, log_level and message"
     )
     async def log(self, payload: Tuple[str, str, str]) -> None:
+        """Write a message through a registered logger."""
         log_path, log_level, msg = payload[0], int(payload[1]), payload[2]
         if log_path in self._loggers:
             self._loggers[log_path].log(log_level, msg)
@@ -230,6 +245,7 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         doc_in="metadata for an experiment as a serialized dictionary"
     )
     async def log_to_json(self, payload: [str]) -> None:
+        """Write serialized metadata to a JSON file."""
         filename = payload[1]
         payload = payload[0]
         with open(

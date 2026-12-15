@@ -9,6 +9,7 @@ from concert.helpers import ImageWithMetadata
 
 
 class ImageWriter(abc.ABC):
+    """Write experiment image streams."""
     def __init__(self, filename, bytes_per_file, first_frame=0, append=False, metadata_file=True):
         if config.ALWAYS_WRITE_JSON_METADATA_FILE:
             metadata_file = True
@@ -23,6 +24,7 @@ class ImageWriter(abc.ABC):
             self._first_entry = True
 
     def write(self, image):
+        """Write one image and its metadata."""
         self._write_real(image)
         self._write_metadata(image)
         self._frame_number += 1
@@ -42,6 +44,7 @@ class ImageWriter(abc.ABC):
             self._metadata_file.write(f'"{self._frame_number}": {metadata_json}')
 
     def close(self):
+        """Close the reader or writer and release its resources."""
         self._writer.close()
         if self._metadata_file:
             self._metadata_file.write("}\n")
@@ -49,6 +52,7 @@ class ImageWriter(abc.ABC):
 
 
 class TiffWriter(ImageWriter):
+    """Write image sequences as TIFF files."""
     def __init__(self, filename, bytes_per_file, first_frame=0, append=False):
         write_metadata_file = append
         # If we use append = True, the metadata will be stored in a separate file instead of the

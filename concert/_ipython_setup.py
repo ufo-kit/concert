@@ -53,6 +53,7 @@ _custom_exceptions = (
 
 
 class ConcertAsyncioRunner:
+    """Run asynchronous code from an IPython session."""
     def __call__(self, coro):
         loop = get_event_loop()
         task = loop.create_task(coro)

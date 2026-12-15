@@ -13,6 +13,7 @@ LOG = logging.getLogger(__name__)
 
 
 class Camera(UcaCamera):
+    """Provide camera-specific acquisition behavior."""
     async def __ainit__(self, *, name="pco", params=None, **kwargs):
         self._timestamp_enabled = False
         await super().__ainit__(name=name, params=params, **kwargs)
@@ -23,6 +24,7 @@ class Camera(UcaCamera):
 
     @background
     async def start_readout(self):
+        """Start readout."""
         self._timestamp_enabled = await self.get_timestamp() in ['both', 'binary']
         await super().start_readout()
 

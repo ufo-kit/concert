@@ -94,16 +94,19 @@ class ImagingExperiment(Experiment):
 
     @local
     async def take_darks(self):
+        """Produce the configured dark images."""
         async for image in self._produce_images(self.num_darks):
             yield image
 
     @local
     async def take_flats(self):
+        """Produce the configured flat-field images."""
         async for image in self._produce_images(self.num_flats):
             yield image
 
     @local
     async def take_radios(self):
+        """Produce the configured radiographic images."""
         async for image in self._produce_images(self.num_radios):
             yield image
 
@@ -172,16 +175,19 @@ class ImagingFileExperiment(Experiment):
 
     @local
     async def take_darks(self):
+        """Produce the configured dark images."""
         async for image in self._produce_images(self.darks_pattern, self.num_darks):
             yield image
 
     @local
     async def take_flats(self):
+        """Produce the configured flat-field images."""
         async for image in self._produce_images(self.flats_pattern, self.num_flats):
             yield image
 
     @local
     async def take_radios(self):
+        """Produce the configured radiographic images."""
         async for image in self._produce_images(self.radios_pattern, self.num_radios):
             yield image
 
@@ -252,12 +258,15 @@ class RemoteFileImagingExperiment(Experiment):
 
     @remote
     def take_darks(self):
+        """Produce the configured dark images."""
         return self._produce_images(self.darks_pattern, self.num_darks)
 
     @remote
     def take_flats(self):
+        """Produce the configured flat-field images."""
         return self._produce_images(self.flats_pattern, self.num_flats)
 
     @remote
     def take_radios(self):
+        """Produce the configured radiographic images."""
         return self._produce_images(self.radios_pattern, self.num_radios)

@@ -56,11 +56,12 @@ def _translate_gerror(func):
 
 
 class Camera(base.Camera):
-    _manager = None
     """libuca-based camera.
 
     All properties that are exported by the underlying camera are also visible.
     """
+
+    _manager = None
 
     concert_cached_recording_state = Parameter(
         help="If True, concert caches `recording' state to speed up grab()"
@@ -131,6 +132,7 @@ class Camera(base.Camera):
             self.install_parameters(parameters)
 
         class _Dummy(object):
+            """Provide a minimal stand-in for a libuca camera."""
             pass
 
         setattr(self.uca, 'enum_values', _Dummy())
@@ -223,9 +225,11 @@ class Camera(base.Camera):
                               np.uint8)
 
     async def _get_concert_cached_recording_state(self):
+        """Return concert cached recording state."""
         return self._concert_cached_recording_state
 
     async def _set_concert_cached_recording_state(self, value):
+        """Set concert cached recording state."""
         self._concert_cached_recording_state = value
 
     async def _get_state(self):

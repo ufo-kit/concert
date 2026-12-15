@@ -11,8 +11,9 @@ from concert.networking.base import ZmqReceiver
 
 
 class TangoRemoteProcessing(Device, metaclass=DeviceMeta):
-    green_mode = tango.GreenMode.Asyncio
     """Base Tango device for processing zmq streams."""
+
+    green_mode = tango.GreenMode.Asyncio
 
     endpoint = attribute(
         label="Endpoint",

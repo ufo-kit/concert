@@ -65,6 +65,7 @@ try:
     import fabio
 
     def read_edf_via_fabio(filename):
+        """Read edf via fabio."""
         edf = fabio.edfimage.edfimage()
         edf.read(filename)
         return edf.data
@@ -329,6 +330,7 @@ class DummyWalker(Walker):
 
     @property
     async def paths(self) -> Iterable[str]:
+        """Return the paths created by the dummy walker."""
         return self._paths
 
     async def exists(self, *paths) -> bool:

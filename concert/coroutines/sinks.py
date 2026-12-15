@@ -1,3 +1,5 @@
+"""Asynchronous sinks for consuming data streams."""
+
 import asyncio
 import logging
 import numpy as np
@@ -86,6 +88,7 @@ class Accumulate(object):
             return self._process_numpy(producer)
 
     def reset(self):
+        """Reset the accumulated state."""
         if isinstance(self.items, list):
             del self.items[:]
         else:

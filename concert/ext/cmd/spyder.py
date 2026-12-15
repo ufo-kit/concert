@@ -1,3 +1,5 @@
+"""Command for starting Concert sessions in Spyder."""
+
 import sys
 import concert.session.management as cs
 from concert.session.utils import SubCommand

@@ -1,3 +1,5 @@
+"""Command for starting Concert Tango servers."""
+
 from concert.session.utils import setup_logging, SubCommand
 
 SERVER_NAMES = ['benchmarker', 'reco', 'walker']

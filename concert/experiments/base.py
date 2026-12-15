@@ -39,6 +39,7 @@ class Consumer:
 
     @property
     def corofunc(self):
+        """Return the wrapped coroutine function."""
         return self._corofunc
 
     async def __call__(self, producer):
@@ -104,6 +105,7 @@ class Acquisition(RunnableParameterizable):
         await self._connect()
 
     def contains(self, consumer):
+        """Return whether the consumer is connected to an acquisition."""
         return consumer in self._consumers
 
     def add_consumer(self, consumer):

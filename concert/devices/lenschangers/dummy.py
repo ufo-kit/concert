@@ -1,3 +1,5 @@
+"""Dummy lens changer implementation."""
+
 from concert.base import check, Selection
 from concert.devices.lenschangers.base import LensChanger as BaseLensChanger
 

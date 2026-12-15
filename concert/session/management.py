@@ -1,4 +1,4 @@
-"""Handle session management.
+"""Create, locate, copy, and remove Concert sessions.
 
 A session is an ordinary Python module that is stored in a per-user
 directory."""
@@ -52,6 +52,7 @@ def path(session=None):
 
 
 def logfile_path():
+    """Handle logfile path."""
     return os.path.join(path(), 'concert.log')
 
 

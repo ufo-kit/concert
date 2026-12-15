@@ -183,6 +183,7 @@ class _AsyncMetaPathFinder(importlib.abc.MetaPathFinder):
     instantiated with our _AsyncLoader for the handling of `await' outside of `async def' functions.
     """
     def find_spec(self, fullname, path, target=None):
+        """Find spec."""
         global _ASYNC_IMPORT_PATH
 
         if path is None:

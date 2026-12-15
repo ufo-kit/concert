@@ -1,3 +1,5 @@
+"""Tango-backed implementations of experiment add-ons."""
+
 import asyncio
 import functools
 import inspect
@@ -22,6 +24,7 @@ class TangoMixin:
 
     @staticmethod
     def cancel_remote(func):
+        """Wrap a remote coroutine with cancellation handling."""
         if not inspect.iscoroutinefunction(func):
             raise base.AddonError(f"`{func.__qualname__}' is not a coroutine function")
 
@@ -48,12 +51,15 @@ class TangoMixin:
         await super().__ainit__(**kwargs)
 
     async def connect_endpoint(self):
+        """Connect to the configured remote endpoint."""
         await self._device.connect_endpoint()
 
     async def disconnect_endpoint(self):
+        """Disconnect from the configured remote endpoint."""
         await self._device.disconnect_endpoint()
 
     async def cancel(self):
+        """Cancel the remote operation."""
         await self._device.cancel()
 
     async def _teardown(self):
@@ -62,6 +68,7 @@ class TangoMixin:
 
 class Benchmarker(TangoMixin, base.Benchmarker):
 
+    """Benchmark experiment data streams."""
     async def __ainit__(self, *, experiment, device, endpoint, acquisitions=None, **kwargs):
         await super().__ainit__(device=device, endpoint=endpoint, experiment=experiment, acquisitions=acquisitions, **kwargs)
 
@@ -80,6 +87,7 @@ class Benchmarker(TangoMixin, base.Benchmarker):
 
 class ImageWriter(TangoMixin, base.ImageWriter):
 
+    """Write experiment image streams."""
     async def __ainit__(self, *, experiment, endpoint, acquisitions=None, **kwargs):
         await super().__ainit__(device=experiment.walker.device, endpoint=endpoint, experiment=experiment,
                                 acquisitions=acquisitions, **kwargs)
@@ -92,6 +100,7 @@ class ImageWriter(TangoMixin, base.ImageWriter):
 
 class LiveView(base.LiveView):
 
+    """Display experiment data as it is acquired."""
     async def __ainit__(self, *, viewer, endpoint, experiment, acquisitions=None, **kwargs):
         self.endpoint = endpoint
         await super().__ainit__(viewer=viewer,
@@ -100,9 +109,11 @@ class LiveView(base.LiveView):
         self._orig_limits = await viewer.get_limits()
 
     async def connect_endpoint(self):
+        """Connect to the configured remote endpoint."""
         self._viewer.subscribe(self.endpoint.client_endpoint)
 
     async def disconnect_endpoint(self):
+        """Disconnect from the configured remote endpoint."""
         self._viewer.unsubscribe()
 
     @remote
@@ -119,19 +130,23 @@ class LiveView(base.LiveView):
 
 
 class _TangoProxyArgs:
+    """Proxy reconstruction arguments through a Tango device."""
     def __init__(self, device):
         self._device = device
 
     async def set_reco_arg(self, arg, value):
+        """Set a remote reconstruction argument."""
         self._device.write_attribute(arg, value)
 
     async def get_reco_arg(self, arg):
+        """Return a remote reconstruction argument."""
         if arg in ["z_parameters", "slice_metrics"]:
             func = getattr(self._device, "get_" + arg)
             return await func()
         return (await self._device[arg]).value
 
     async def get_parameters(self):
+        """Return remote reconstruction parameter descriptions."""
         flattened = await self._device.get_parameters()
         result = []
         for i in range(len(flattened) // 2):
@@ -141,6 +156,7 @@ class _TangoProxyArgs:
 
 
 class OnlineReconstruction(TangoMixin, base.OnlineReconstruction):
+    """Reconstruct acquired projections online."""
     async def __ainit__(self, *, device, experiment, endpoint, acquisitions=None, do_normalization=True,
                         average_normalization=True, slice_directory='online-slices', viewer=None, **kwargs):
         await super().__ainit__(

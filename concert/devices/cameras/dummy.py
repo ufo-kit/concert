@@ -12,6 +12,7 @@ from concert.readers import TiffSequenceReader
 
 class Base(base.Camera):
 
+    """Provide shared behavior for dummy cameras."""
     exposure_time = Quantity(q.s)
     sensor_pixel_width = Quantity(q.micrometer)
     sensor_pixel_height = Quantity(q.micrometer)
@@ -114,6 +115,7 @@ class Camera(Base):
         self._simulate = value
 
     async def set_background(self, background):
+        """Set background."""
         if background is not None:
             self._roi_width = background.shape[1] * q.pixel
             self._roi_height = background.shape[0] * q.pixel
@@ -201,6 +203,7 @@ class FileCamera(Base):
 
 class BufferedCamera(Camera, base.BufferedMixin):
 
+    """Provide buffered dummy camera behavior."""
     async def __ainit__(self, *, background=None, simulate=True, **kwargs):
         await super().__ainit__(background=background, simulate=simulate, **kwargs)
 

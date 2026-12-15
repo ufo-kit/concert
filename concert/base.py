@@ -365,18 +365,22 @@ class Parameter(object):
 
     @memoize
     def setter_name(self):
+        """Return the private setter method name."""
         return '_set_' + self.name
 
     @memoize
     def getter_name(self):
+        """Return the private getter method name."""
         return '_get_' + self.name
 
     @memoize
     def getter_name_target(self):
+        """Return the private target getter method name."""
         return '_get_target_' + self.name
 
     @memoize
     def get_getter(self, instance):
+        """Return getter."""
         if self.fget:
             getter = functools.partial(self.fget, instance)
         else:
@@ -386,6 +390,7 @@ class Parameter(object):
 
     @memoize
     def get_target_getter(self, instance):
+        """Return target getter."""
         if self.fget_target:
             target_getter = functools.partial(self.fget_target, instance)
         else:
@@ -395,6 +400,7 @@ class Parameter(object):
 
     @memoize
     def get_setter(self, instance):
+        """Return setter."""
         if self.fset:
             # If check is supplied to the Parameter do not apply partial because it will be applied
             # below
@@ -530,34 +536,42 @@ class Quantity(Parameter):
         self.user_upper_setter = user_upper_setter
 
     def convert(self, value):
+        """Convert the value to the configured representation."""
         return value.to(self.unit)
 
     @memoize
     def lower_user_setter_name(self):
+        """Return the lower user-limit setter name."""
         return '_set_' + self.name + '_lower_user_limit'
 
     @memoize
     def lower_user_getter_name(self):
+        """Return the lower user-limit getter name."""
         return '_get_' + self.name + "_lower_user_limit"
 
     @memoize
     def upper_user_setter_name(self):
+        """Return the upper user-limit setter name."""
         return '_set_' + self.name + '_upper_user_limit'
 
     @memoize
     def upper_user_getter_name(self):
+        """Return the upper user-limit getter name."""
         return '_get_' + self.name + "_upper_user_limit"
 
     @memoize
     def lower_external_getter_name(self):
+        """Return the lower external-limit getter name."""
         return '_get_' + self.name + "_lower_external_limit"
 
     @memoize
     def upper_external_getter_name(self):
+        """Return the upper external-limit getter name."""
         return '_get_' + self.name + "_upper_external_limit"
 
     @memoize
     def get_lower_user_getter(self, instance):
+        """Return lower user getter."""
         if self.user_lower_getter:
             lower_user = functools.partial(self.user_lower_getter, instance)
         elif hasattr(instance, self.lower_user_getter_name()):
@@ -569,6 +583,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_upper_user_getter(self, instance):
+        """Return upper user getter."""
         if self.user_upper_getter:
             upper_user = functools.partial(self.user_upper_getter, instance)
         elif hasattr(instance, self.upper_user_getter_name()):
@@ -580,6 +595,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_lower_external_getter(self, instance):
+        """Return lower external getter."""
         if self.external_lower_getter:
             lower_external = self.external_lower_getter
         elif hasattr(instance, self.lower_external_getter_name()):
@@ -591,6 +607,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_upper_external_getter(self, instance):
+        """Return upper external getter."""
         if self.external_upper_getter:
             upper_external = self.external_upper_getter
         elif hasattr(instance, self.upper_external_getter_name()):
@@ -602,6 +619,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_lower_user_setter(self, instance):
+        """Return lower user setter."""
         if self.user_lower_setter:
             lower_user = functools.partial(self.user_lower_setter, instance)
         elif hasattr(instance, self.lower_user_setter_name()):
@@ -613,6 +631,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_upper_user_setter(self, instance):
+        """Return upper user setter."""
         if self.user_upper_setter:
             upper_user = functools.partial(self.user_upper_setter, instance)
         elif hasattr(instance, self.upper_user_setter_name()):
@@ -678,6 +697,7 @@ class ParameterValue(object):
 
     @property
     async def info_table(self):
+        """Return a table describing the available parameters."""
         from concert.session.utils import get_default_table
         locked = "yes" if self.locked else "no"
         table = get_default_table(["attribute", "value"])
@@ -692,10 +712,12 @@ class ParameterValue(object):
 
     @property
     def name(self):
+        """Return the parameter name."""
         return self._parameter.name
 
     @property
     def data(self):
+        """Return the parameter metadata."""
         return self._parameter.data
 
     @property
@@ -706,11 +728,13 @@ class ParameterValue(object):
 
     @property
     def target_readable(self):
+        """Return whether the target value can be read."""
         return (getattr(self._instance, '_get_target_' + self.name)
                 is not _getter_target_not_implemented or self._parameter.fget_target is not None)
 
     @property
     def target(self):
+        """Return the current target value synchronously."""
         return run_in_loop(
             self.get_target(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -898,6 +922,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def lower(self):
+        """Return the effective lower limit synchronously."""
         return run_in_loop(
             self.get_lower(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -951,6 +976,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def upper(self):
+        """Return the effective upper limit synchronously."""
         return run_in_loop(
             self.get_upper(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1004,6 +1030,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def upper_user(self):
+        """Return the upper user limit synchronously."""
         return run_in_loop(
             self.get_upper_user(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1026,6 +1053,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def lower_user(self):
+        """Return the lower user limit synchronously."""
         return run_in_loop(
             self.get_lower_user(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1048,6 +1076,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def lower_external(self):
+        """Return the lower external limit synchronously."""
         return run_in_loop(
             self.get_lower_external(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1066,6 +1095,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def upper_external(self):
+        """Return the upper external limit synchronously."""
         return run_in_loop(
             self.get_upper_external(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1503,6 +1533,7 @@ class Parameterizable(AsyncObject, abc.ABC):
 
     @property
     async def info_table(self):
+        """Return a table describing the available parameters."""
         from concert.session.utils import get_default_table
 
         table = get_default_table(

@@ -126,10 +126,12 @@ class ViewerBase(Parameterizable):
         self._paused = False
 
     def subscribe(self, address):
+        """Subscribe to images from the given endpoint."""
         self._ensure_updater_runs()
         self._queue.put(('subscribe', address))
 
     def unsubscribe(self):
+        """Stop receiving images from the current endpoint."""
         if self._proc and self._proc.is_alive():
             self._queue.put(('unsubscribe', None))
 
@@ -385,6 +387,7 @@ class _ImageUpdaterBase(abc.ABC):
         }
 
     def subscribe(self, address):
+        """Subscribe to images from the given endpoint."""
         import asyncio
         from concert.networking.base import ZmqReceiver
         if not self._loop:
@@ -394,6 +397,7 @@ class _ImageUpdaterBase(abc.ABC):
         self._receiver = ZmqReceiver(endpoint=address, reliable=False, rcvhwm=1)
 
     def recv_array(self):
+        """Receive and display the next available image."""
         available = self._loop.run_until_complete(self._receiver.is_message_available())
 
         if available:
@@ -407,6 +411,7 @@ class _ImageUpdaterBase(abc.ABC):
         return available
 
     def unsubscribe(self, arg):
+        """Stop receiving images from the current endpoint."""
         if self._receiver:
             self._receiver.close()
         self._receiver = None
@@ -518,6 +523,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         self.sync_image_and_clim()
 
     def sync_image_and_clim(self):
+        """Synchronize the image and color limits."""
         self.view.imageItem.setLevels(self.clim)
         # Synchronize histogram range and current image range drawn as lines
         self.view.imageItem.setImage(self.view.imageItem.image, autoLevels=False)
@@ -538,6 +544,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
             self.text = None
 
     def change_title(self, title):
+        """Update the displayed title."""
         self.title = title
         if self.view:
             self.view.view.setTitle(title)
@@ -738,6 +745,7 @@ class _PyplotUpdater(_PyplotUpdaterBase):
             self.autoscale_view()
 
     def change_title(self, title):
+        """Update the displayed title."""
         self.title = title
         if self.line:
             self.line.axes.set_title(title)
@@ -903,6 +911,7 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
         return lower_ratio > 0.1 or upper_ratio > 0.1
 
     def change_title(self, title):
+        """Update the displayed title."""
         self.title = title
         if self.mpl_image:
             self.mpl_image.axes.set_title(title)

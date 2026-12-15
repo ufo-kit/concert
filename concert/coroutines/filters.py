@@ -1,3 +1,5 @@
+"""Asynchronous filters for processing data streams."""
+
 import logging
 import time
 import numpy as np

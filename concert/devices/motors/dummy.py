@@ -14,6 +14,7 @@ MOVEMENT_TIME_STEPS = 0.01 * q.s
 
 
 class _PositionMixin(Parameterizable):
+    """Provide position and motion behavior for dummy motors."""
     async def __ainit__(self, **kwargs):
         self._position = 0 * q.mm
         self._moving = False

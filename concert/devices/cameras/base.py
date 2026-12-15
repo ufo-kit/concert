@@ -273,6 +273,7 @@ class Camera(Device):
         )
 
     async def unregister_all(self) -> None:
+        """Unregister all buffered consumers."""
         for sender in self._senders.values():
             sender.close()
         self._senders = {}
@@ -361,6 +362,7 @@ class BufferedMixin(Device):
 
     @check(source='readout')
     async def readout_buffer(self, *args, **kwargs):
+        """Yield frames from the readout buffer."""
         async for item in self._readout_real(*args, **kwargs):
             yield item
 

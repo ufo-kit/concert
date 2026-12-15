@@ -1,3 +1,5 @@
+"""Common beamline acquisition and scanning processes."""
+
 import asyncio
 import logging
 import time

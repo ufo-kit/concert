@@ -1,3 +1,5 @@
+"""Base classes and utilities for Concert devices."""
+
 import asyncio
 import logging
 from concert.base import Parameterizable

@@ -103,9 +103,11 @@ class Benchmarker(Addon):
         return consumers
 
     async def start_timer(self, *args, **kwargs):
+        """Start timer."""
         raise NotImplementedError
 
     async def get_duration(self, acquisition):
+        """Return duration."""
         return await self._get_duration(acquisition.name)
 
     async def _get_duration(self, acquisition_name):
@@ -191,6 +193,7 @@ class Consumer(Addon):
         return consumers
 
     def consume(self, *args, **kwargs):
+        """Consume the incoming data stream."""
         raise NotImplementedError
 
 
@@ -217,6 +220,7 @@ class LiveView(Addon):
         return consumers
 
     def consume(self, *args, **kwargs):
+        """Consume the incoming data stream."""
         raise NotImplementedError
 
 
@@ -257,9 +261,11 @@ class Accumulator(Addon):
         return consumers
 
     async def accumulate(self, *args, **kwargs):
+        """Accumulate items from the incoming stream."""
         raise NotImplementedError
 
     async def get_items(self, acquisition):
+        """Return items."""
         return await self._get_items(acquisition.name)
 
     async def _get_items(self, acquisition_name):
@@ -267,6 +273,7 @@ class Accumulator(Addon):
 
 
 class OnlineReconstruction(Addon):
+    """Reconstruct acquired projections online."""
     UNITS = {
         'source_position_y': q.px,
         'detector_position_y': q.px,
@@ -335,6 +342,7 @@ class OnlineReconstruction(Addon):
         return consumers
 
     async def get_slice(self, x=None, y=None, z=None):
+        """Return slice."""
         if len(await self.get_volume_shape()) != 3:
             raise RuntimeError(
                 "slices are accessible only when volume is reconstructed "
@@ -351,9 +359,11 @@ class OnlineReconstruction(Addon):
 
     @property
     def args(self):
+        """Return the reconstruction argument proxy."""
         return self._proxy
 
     async def register_args(self, **kwargs):
+        """Register reconstruction arguments as parameters."""
         params = {}
         for arg, doc in await self._proxy.get_parameters():
             if arg in ["slice_metric", "z_parameter"]:
@@ -416,17 +426,21 @@ class OnlineReconstruction(Addon):
 
     @abstractmethod
     async def update_darks(self, *args, **kwargs):
+        """Update darks."""
         ...
 
     @abstractmethod
     async def update_flats(self, *args, **kwargs):
+        """Update flats."""
         ...
 
     @abstractmethod
     async def get_volume_shape(self):
+        """Return volume shape."""
         ...
 
     async def reconstruct(self, *args, **kwargs):
+        """Reconstruct a volume from the available projections."""
         await self._reconstruct(*args, **kwargs)
         await self._show_slice()
 
@@ -458,6 +472,7 @@ class OnlineReconstruction(Addon):
 
     @abstractmethod
     async def get_volume(self):
+        """Return volume."""
         ...
 
     @abstractmethod
@@ -521,33 +536,43 @@ class PhaseGratingSteppingFourierProcessing(Addon):
         return consumers
 
     async def get_object_intensity(self):
+        """Return object intensity."""
         raise NotImplementedError
 
     async def get_object_phase(self):
+        """Return object phase."""
         raise NotImplementedError
 
     async def get_object_visibility(self):
+        """Return object visibility."""
         raise NotImplementedError
 
     async def get_reference_intensity(self):
+        """Return reference intensity."""
         raise NotImplementedError
 
     async def get_reference_phase(self):
+        """Return reference phase."""
         raise NotImplementedError
 
     async def get_reference_visibility(self):
+        """Return reference visibility."""
         raise NotImplementedError
 
     async def get_intensity(self):
+        """Return intensity."""
         raise NotImplementedError
 
     async def get_diff_phase(self):
+        """Return the differential phase signal."""
         raise NotImplementedError
 
     async def get_visibility_contrast(self):
+        """Return visibility contrast."""
         raise NotImplementedError
 
     async def get_diff_phase_in_rad(self):
+        """Return the differential phase in radians."""
         raise NotImplementedError
 
 
@@ -565,4 +590,5 @@ class AddonError(Exception):
 
 
 class OnlineReconstructionError(Exception):
+    """Raised when online reconstruction fails."""
     pass

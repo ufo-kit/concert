@@ -64,11 +64,13 @@ class _PositionMixin(Device):
     @background
     @check(source='disabled', target='standby')
     async def enable(self):
+        """Enable motor motion."""
         await self._enable()
 
     @background
     @check(source='standby', target='disabled')
     async def disable(self):
+        """Disable motor motion."""
         await self._disable()
 
     async def _enable(self):

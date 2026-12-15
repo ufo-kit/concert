@@ -1,3 +1,5 @@
+"""UFO-based image processing and reconstruction support."""
+
 import asyncio
 import copy
 import logging
@@ -273,10 +275,12 @@ class GeneralBackprojectArgs(object):
 
 
 class LocalGeneralBackprojectArgs(GeneralBackprojectArgs):
+    """Provide local access to backprojection arguments."""
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
     async def set_reco_arg(self, arg, value):
+        """Set a reconstruction argument."""
         if arg in ["slice_metrics", "z_parameters"]:
             raise AttributeError(f"`{arg}' cannot be set")
         if arg == "slice_metric":
@@ -290,9 +294,11 @@ class LocalGeneralBackprojectArgs(GeneralBackprojectArgs):
         setattr(self, arg, value)
 
     async def get_reco_arg(self, arg):
+        """Return a reconstruction argument."""
         return getattr(self, arg)
 
     async def get_parameters(self):
+        """Return reconstruction parameter names and descriptions."""
         return tuple((key, self.parameters[key]["help"]) for key in self.parameters)
 
 
@@ -414,15 +420,18 @@ class GeneralBackproject(InjectProcess):
 
     @background
     async def average_darks(self, producer):
+        """Average and store incoming dark frames."""
         await self._average(producer, self.dark_avg)
         self._darks_averaged = True
 
     @background
     async def average_flats(self, producer):
+        """Average and store incoming flat frames."""
         await self._average(producer, self.flat_avg)
         self._flats_averaged = True
 
     def abort(self):
+        """Abort reconstruction and release scheduler resources."""
         LOG.debug("Aborting GeneralBackproject's scheduler")
         self.stop()
         self.sched.abort()
@@ -880,12 +889,15 @@ class InjectProcessError(Exception):
 
 
 class GeneralBackprojectManagerError(Exception):
+    """Raised when general backproject manager fails."""
     pass
 
 
 class GeneralBackprojectError(InjectProcessError):
+    """Raised when general backproject fails."""
     pass
 
 
 class GeneralBackprojectArgsError(Exception):
+    """Raised for invalid backprojection arguments."""
     pass

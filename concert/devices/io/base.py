@@ -49,6 +49,7 @@ class Signal(Device):
 
     @abstractmethod
     async def _on(self):
+        """Switch the output port on."""
         ...
 
     @abstractmethod

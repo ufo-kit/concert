@@ -1,3 +1,5 @@
+"""Core asynchronous coroutine utilities."""
+
 import asyncio
 import functools
 import inspect
@@ -16,6 +18,7 @@ LOG = logging.getLogger(__name__)
 
 
 async def async_generate(iterable):
+    """Yield values from a synchronous iterable asynchronously."""
     for item in iterable:
         yield item
 
