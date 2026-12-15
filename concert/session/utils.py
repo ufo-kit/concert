@@ -592,7 +592,8 @@ class StartCommand(SubCommand):
         path = filename or cs.path(session)
         lockfiles = []
         if session is None and path and path.endswith('.py'):
-            session = path[:-3]
+            session = os.path.splitext(os.path.basename(path))[0]
+            sys.path.append(os.path.dirname(path))
         if path and path.endswith('.py'):
             lockdir = os.path.join(os.path.expanduser("~"), ".concert")
             os.makedirs(lockdir, mode=0o755, exist_ok=True)
@@ -646,16 +647,14 @@ class StartCommand(SubCommand):
         print("Welcome to Concert {0}".format(concert.__version__))
 
         ip_config = traitlets.config.Config()
+        if session is not None:
+            ip_config.BaseIPythonApplication.profile = f"concert_{session}"
         if path and path.endswith('.py'):
 
             docstring = cs.get_docstring(path)
             if docstring:
                 print(docstring)
 
-            if session is None:
-                # --filename must have been specified
-                session = os.path.splitext(os.path.basename(path))[0]
-                sys.path.append(os.path.dirname(path))
             ip_config.InteractiveShellApp.exec_lines = [
                 STARTUP_FMT.format(session, repr(lockfiles or []))
             ]
