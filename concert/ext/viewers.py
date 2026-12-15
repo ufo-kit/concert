@@ -15,9 +15,7 @@ from typing import Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pyqtgraph as pg
 from matplotlib.animation import FuncAnimation
-from pyqtgraph.Qt import QtCore
 
 from concert.base import Parameterizable, Parameter
 from concert.coroutines.base import background, run_in_executor
@@ -496,6 +494,8 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
     def proces_image(self, image):
         """Process current *image* including window setup if it is a first image."""
+        import pyqtgraph as pg
+
         first = False
 
         if not self.view:
@@ -557,6 +557,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
     def make_refresh_rate_text(self):
         """Make text for showing the refresh rate."""
+        import pyqtgraph as pg
 
         if self.text or not self.show_refresh_rate:
             return
@@ -568,6 +569,8 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
 
     def run(self):
         """Start drawing."""
+        import pyqtgraph as pg
+        from pyqtgraph.Qt import QtCore
 
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
