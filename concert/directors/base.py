@@ -52,8 +52,7 @@ class Director(ManagedRunnable):
         state = await super()._get_state()
         if state == 'running' and not self._run_event.is_set():
             return 'paused'
-        else:
-            return state
+        return state
 
     @abstractmethod
     async def _prepare_run(self, iteration: int):

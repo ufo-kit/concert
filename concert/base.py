@@ -692,8 +692,7 @@ class ParameterValue:
     def __repr__(self):
         if get_event_loop().is_running():
             return repr(self._parameter)
-        else:
-            return run_in_loop(self.info_table).get_string()
+        return run_in_loop(self.info_table).get_string()
 
     @property
     async def info_table(self):
@@ -887,8 +886,7 @@ class StateValue(ParameterValue):
                 if not hasattr(self._instance, f'_{self.name}_value'):
                     setattr(self._instance, f"_{self.name}_value", self._parameter.default)
                 return getattr(self._instance, f"_{self.name}_value")
-            else:
-                raise ReadAccessError(self.name)
+            raise ReadAccessError(self.name)
 
 
 class QuantityValue(ParameterValue):
@@ -948,14 +946,13 @@ class QuantityValue(ParameterValue):
         lower_user = await self.get_lower_user()
         if lower_user is None and lower_external is None:
             return None
-        elif lower_user is None and lower_external is not None:
+        if lower_user is None and lower_external is not None:
             return lower_external
-        elif lower_user is not None and lower_external is None:
+        if lower_user is not None and lower_external is None:
             return lower_user
-        else:
-            return np.max((lower_user.to(self._parameter.unit).magnitude,
-                           lower_external.to(self._parameter.unit).magnitude),
-                          axis=0) * self._parameter.unit
+        return np.max((lower_user.to(self._parameter.unit).magnitude,
+                       lower_external.to(self._parameter.unit).magnitude),
+                      axis=0) * self._parameter.unit
 
     @background
     async def set_lower(self, value):
@@ -1002,14 +999,13 @@ class QuantityValue(ParameterValue):
         upper_user = await self.get_upper_user()
         if upper_user is None and upper_external is None:
             return None
-        elif upper_user is None and upper_external is not None:
+        if upper_user is None and upper_external is not None:
             return upper_external
-        elif upper_user is not None and upper_external is None:
+        if upper_user is not None and upper_external is None:
             return upper_user
-        else:
-            return np.min((upper_user.to(self._parameter.unit).magnitude,
-                           upper_external.to(self._parameter.unit).magnitude),
-                          axis=0) * self._parameter.unit
+        return np.min((upper_user.to(self._parameter.unit).magnitude,
+                       upper_external.to(self._parameter.unit).magnitude),
+                      axis=0) * self._parameter.unit
 
     @background
     async def set_upper(self, value):
@@ -1157,14 +1153,13 @@ class QuantityValue(ParameterValue):
             """check a <= b"""
             if not hasattr(a, 'shape') or len(a.shape) == 0:
                 return a <= b
-            else:
-                # Vector data type
-                valid_a = np.invert(np.isnan(a.magnitude))
-                valid_b = np.invert(np.isnan(b.magnitude))
-                valid = valid_a & valid_b
-                test_a = a[valid]
-                test_b = b[valid]
-                return np.all(test_a.to_base_units().magnitude <= test_b.to_base_units().magnitude)
+            # Vector data type
+            valid_a = np.invert(np.isnan(a.magnitude))
+            valid_b = np.invert(np.isnan(b.magnitude))
+            valid = valid_a & valid_b
+            test_a = a[valid]
+            test_b = b[valid]
+            return np.all(test_a.to_base_units().magnitude <= test_b.to_base_units().magnitude)
 
         lower = await self.get_lower()
         upper = await self.get_upper()
@@ -1509,14 +1504,12 @@ class Parameterizable(AsyncObject, abc.ABC):
     def __str__(self):
         if get_event_loop().is_running():
             return super().__str__()
-        else:
-            return run_in_loop(self.info_table).get_string(sortby="Parameter")
+        return run_in_loop(self.info_table).get_string(sortby="Parameter")
 
     def __repr__(self):
         if get_event_loop().is_running():
             return super().__repr__()
-        else:
-            return '\n'.join([super().__repr__(), str(self)])
+        return '\n'.join([super().__repr__(), str(self)])
 
     def __iter__(self):
         for param in sorted(self._params.values()):

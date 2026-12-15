@@ -84,8 +84,7 @@ class Accumulate:
 
         if isinstance(self.items, list):
             return self._process(producer)
-        else:
-            return self._process_numpy(producer)
+        return self._process_numpy(producer)
 
     def reset(self):
         """Reset the accumulated state."""

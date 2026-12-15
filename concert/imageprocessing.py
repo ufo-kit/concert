@@ -326,7 +326,7 @@ def _get_axis_intersection(p_1, p_2, shape):
     # First check if the center lies on an edge
     if p_1[0] == p_2[0]:
         return [(p_1[0], (p_1[1] + p_2[1]) / 2)]
-    elif p_1[1] == p_2[1]:
+    if p_1[1] == p_2[1]:
         return [((p_1[0] + p_2[0]) / 2, p_1[1])]
 
     p_x = (p_1[1] + p_2[1]) / 2
@@ -367,10 +367,9 @@ def center_of_mass(frame):
     total = frame.sum()
     if total == 0:
         return np.array([-1, -1])
-    else:
-        y = (frame.sum(1) * np.arange(frm_shape[0])).sum() / total
-        x = (frame.sum(0) * np.arange(frm_shape[1])).sum() / total
-        return np.array([y, x])
+    y = (frame.sum(1) * np.arange(frm_shape[0])).sum() / total
+    x = (frame.sum(0) * np.arange(frm_shape[1])).sum() / total
+    return np.array([y, x])
 
 
 def correlate(first, second, first_y=0, second_y=0, overlap_height=None, supersampling=1):

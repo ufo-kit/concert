@@ -120,16 +120,15 @@ def zmq_create_image_metadata(image):
     """Create metadata needed for sending *image* over zmq."""
     if image is None:
         return {'end': True}
-    else:
-        result = image.metadata if isinstance(image, ImageWithMetadata) else {}
-        result.update(
-            {
-                'dtype': str(image.dtype),
-                'shape': image.shape,
-            }
-        )
+    result = image.metadata if isinstance(image, ImageWithMetadata) else {}
+    result.update(
+        {
+            'dtype': str(image.dtype),
+            'shape': image.shape,
+        }
+    )
 
-        return result
+    return result
 
 
 async def zmq_receive_image(socket):
@@ -407,10 +406,9 @@ class ZmqReceiver(ZmqBase):
             if await self.is_message_available():
                 # There is something to consume
                 return await zmq_receive_image(self._socket)
-            elif self._request_stop:
+            if self._request_stop:
                 return (None, None)
-            else:
-                num_tries += 1
+            num_tries += 1
             if timeout and time.perf_counter() - st > timeout:
                 raise TimeoutError("Receiving timeout exceeded")
 

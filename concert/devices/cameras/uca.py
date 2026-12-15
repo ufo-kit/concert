@@ -249,10 +249,9 @@ class Camera(base.Camera):
     async def _get_real_state(self):
         if self.uca.props.is_recording:
             return 'recording'
-        elif self.uca.props.is_readout:
+        if self.uca.props.is_readout:
             return 'readout'
-        else:
-            return 'standby'
+        return 'standby'
 
 
 class RemoteNetCamera(Camera):

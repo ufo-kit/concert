@@ -92,13 +92,11 @@ def measure(func=None, return_result=False):
             if return_result:
                 from concert.quantities import q
                 return (result, elapsed * q.s)
-            else:
-                print(f"`{func.__name__}' took {elapsed}s")
-                return result
+            print(f"`{func.__name__}' took {elapsed}s")
+            return result
 
         return wrapper
-    else:
-        return functools.partial(measure, return_result=return_result)
+    return functools.partial(measure, return_result=return_result)
 
 
 class _Structure:
@@ -306,13 +304,11 @@ async def get_state_from_awaitable(awaitable) -> str:
     task = asyncio.ensure_future(awaitable)
     if not task.done():
         return 'running'
-    else:
-        if task.cancelled():
-            return 'cancelled'
-        elif task.exception():
-            return 'error'
-        else:
-            return 'standby'
+    if task.cancelled():
+        return 'cancelled'
+    if task.exception():
+        return 'error'
+    return 'standby'
 
 
 class ImageWithMetadata(np.ndarray):
@@ -449,16 +445,14 @@ class CommData:
         """Return the server-side endpoint URI."""
         if self.protocol == "ipc":
             return f"{self.protocol}://{self.host}"
-        else:
-            return f"{self.protocol}://*:{self.port}"
+        return f"{self.protocol}://*:{self.port}"
 
     @property
     def client_endpoint(self) -> str:
         """Return the client-side endpoint URI."""
         if self.protocol == "ipc":
             return f"{self.protocol}://{self.host}"
-        else:
-            return f"{self.protocol}://{self.host}:{self.port}"
+        return f"{self.protocol}://{self.host}:{self.port}"
 
     def __eq__(self, other: CommData) -> bool:
         for key, value in self.__dict__.items():

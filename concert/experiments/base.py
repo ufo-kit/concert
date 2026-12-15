@@ -406,5 +406,4 @@ def local(corofunc):
 
     if inspect.isasyncgenfunction(corofunc):
         return wrapped_asyncgen
-    else:
-        return wrapped
+    return wrapped
