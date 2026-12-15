@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
   checks: write
-  pull-requests: read
+  pull-requests: write
 
 jobs:
   pylint:
@@ -64,9 +64,10 @@ jobs:
           python -m pylint "${files[@]}" \
             --msg-template='{path}:{line}:{column}: {msg_id} {msg} ({symbol})' \
             --reports=no \
-            --score=no \
+            --score=yes \
             --exit-zero \
-            > pylint.txt
+            > pylint-full.txt
+          grep -E '^[^:]+:[0-9]+:[0-9]+:' pylint-full.txt > pylint.txt || true
       - name: Report diagnostics on changed lines
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -93,12 +94,34 @@ jobs:
       - name: Write job summary
         if: always()
         run: |
+          score=$(sed -nE 's/^Your code has been rated at ([^ ]+).*/\1/p' pylint-full.txt | tail -n 1)
+          score=${score:-unavailable}
           diagnostics=$(grep -cE '^[^:]+:[0-9]+:[0-9]+:' pylint.txt || true)
           changed=$(grep -cE '^[^:]+:[0-9]+:[0-9]+:' pylint-changed.txt || true)
           echo '## Differential Pylint' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "Current project score: **${score}**" >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           echo "Pylint produced **${diagnostics}** diagnostics in the analyzed project files." >> "$GITHUB_STEP_SUMMARY"
           echo "Reviewdog found **${changed}** diagnostics on lines added by this pull request." >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           echo 'Reviewdog annotations are limited to lines added by this pull request.' >> "$GITHUB_STEP_SUMMARY"
           echo 'This report is currently informational and does not fail the build.' >> "$GITHUB_STEP_SUMMARY"
+
+          echo '## Pylint status' > pylint-summary.md
+          echo >> pylint-summary.md
+          echo "Current project score: **${score}**" >> pylint-summary.md
+          echo >> pylint-summary.md
+          echo "| Metric | Count |" >> pylint-summary.md
+          echo "| --- | ---: |" >> pylint-summary.md
+          echo "| Full-project diagnostics | ${diagnostics} |" >> pylint-summary.md
+          echo "| Diagnostics on added lines | ${changed} |" >> pylint-summary.md
+          echo >> pylint-summary.md
+          echo '_Informational only; changed-line diagnostics are reported separately by Reviewdog._' >> pylint-summary.md
+      - name: Update Pylint PR comment
+        if: always()
+        continue-on-error: true
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: pylint-status
+          path: pylint-summary.md
