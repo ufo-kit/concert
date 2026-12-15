@@ -1,19 +1,28 @@
 import asyncio
 import logging
+from logging.handlers import TimedRotatingFileHandler
 import math
 import os
 import abc
 from abc import abstractmethod
 import inspect
+import json
 import subprocess
 import atexit
 import contextlib
 import sys
 import shutil
+import stat
 import tempfile
+import time
 import zipfile
 import prettytable
 import concert
+
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
 from concert.config import AIODEBUG
 from concert.coroutines.base import background, get_event_loop, run_in_loop
 from concert._aimport import eval_source, register
@@ -22,6 +31,239 @@ from concert.devices.base import Device
 from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
+
+
+class MultiprocessTimedRotatingFileHandler(TimedRotatingFileHandler):
+    """Rotate a shared log without renaming the inode held by other processes.
+
+    ``TimedRotatingFileHandler`` renames the active file during rollover.  A
+    handler in another process can still have the old inode open, causing its
+    records to disappear from the new active log.  A small inter-process lock
+    and copy/truncate rotation keep all handlers attached to the active inode.
+
+    Only immediate opening (``delay=False``) and unlimited retention
+    (``backupCount=0``) are supported. All writers must use this handler on a
+    filesystem supporting inter-process locks. A durable journal recovers
+    interrupted rotations before another cooperating writer appends records.
+    """
+
+    def __init__(self, filename, *args, **kwargs):
+        super().__init__(filename, *args, **kwargs)
+        if self.delay or self.backupCount or self.interval <= 0:
+            super().close()
+            raise ValueError('Shared log rotation requires delay=False and backupCount=0 '
+                             'and a positive interval')
+        try:
+            self._rotation_lock = open(self.baseFilename + '.lock', 'a+')
+            if os.name == 'nt' and os.path.getsize(self.baseFilename + '.lock') == 0:
+                self._rotation_lock.write(' ')
+                self._rotation_lock.flush()
+            with self._locked():
+                self._recover_rotation()
+                shared_rollover = self._read_rollover()
+                if shared_rollover is None:
+                    self._write_rollover(self.rolloverAt)
+                else:
+                    self.rolloverAt = shared_rollover
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            lock = getattr(self, '_rotation_lock', None)
+            if lock is not None:
+                lock.close()
+
+    def emit(self, record):
+        try:
+            with self._locked():
+                # Never append while a committed rotation still needs recovery:
+                # recovery may truncate the active file.
+                self._recover_rotation()
+                try:
+                    shared_rollover = self._read_rollover()
+                    if shared_rollover is None:
+                        shared_rollover = self.rolloverAt
+                        self._write_rollover(shared_rollover)
+                    self.rolloverAt = shared_rollover
+                    if time.time() >= shared_rollover:
+                        self._doRollover(shared_rollover)
+                except Exception:
+                    self.handleError(record)
+                    if os.path.exists(self.baseFilename + '.rotation'):
+                        return
+                # A failed rotation must not suppress an otherwise writable record.
+                logging.FileHandler.emit(self, record)
+        except Exception:
+            self.handleError(record)
+
+    def _read_rollover(self):
+        self._rotation_lock.seek(0)
+        value = self._rotation_lock.read().strip()
+        try:
+            deadline = float(value)
+            return deadline if math.isfinite(deadline) else None
+        except ValueError:
+            return None
+
+    def _write_rollover(self, rollover_at):
+        self._rotation_lock.seek(0)
+        self._rotation_lock.truncate()
+        self._rotation_lock.write(str(rollover_at))
+        self._rotation_lock.flush()
+        os.fsync(self._rotation_lock.fileno())
+
+    def _locked(self):
+        class Lock:
+            def __enter__(_self):
+                if os.name == 'nt':
+                    self._rotation_lock.seek(0)
+                    msvcrt.locking(self._rotation_lock.fileno(), msvcrt.LK_LOCK, 1)
+                else:
+                    fcntl.flock(self._rotation_lock.fileno(), fcntl.LOCK_EX)
+
+            def __exit__(_self, *_args):
+                if os.name == 'nt':
+                    self._rotation_lock.seek(0)
+                    msvcrt.locking(self._rotation_lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(self._rotation_lock.fileno(), fcntl.LOCK_UN)
+        return Lock()
+
+    def _sync_directory(self):
+        if os.name != 'nt':
+            fd = os.open(os.path.dirname(self.baseFilename), os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def _write_rotation(self, state):
+        journal = self.baseFilename + '.rotation'
+        temporary = journal + '.tmp'
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as output:
+                json.dump(state, output)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, journal)
+            self._sync_directory()
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def _clear_rotation(self):
+        os.unlink(self.baseFilename + '.rotation')
+        self._sync_directory()
+
+    def _recover_rotation(self):
+        journal = self.baseFilename + '.rotation'
+        if not os.path.exists(journal):
+            return
+        with open(journal) as source:
+            state = json.load(source)
+        if state['phase'] == 'copying':
+            if os.path.exists(state['archive']):
+                os.unlink(state['archive'])
+            self._clear_rotation()
+            return
+        if state['phase'] != 'ready':
+            raise ValueError('Invalid rotation journal phase')
+        if not os.path.exists(state['archive']):
+            raise OSError('Committed rotation archive is missing')
+        self.stream.flush()
+        os.ftruncate(self.stream.fileno(), 0)
+        os.fsync(self.stream.fileno())
+        self.stream.seek(0, os.SEEK_END)
+        self._write_rollover(state['deadline'])
+        self.rolloverAt = state['deadline']
+        self._clear_rotation()
+
+    def doRollover(self):
+        self.acquire()
+        try:
+            with self._locked():
+                self._recover_rotation()
+                shared_rollover = self._read_rollover()
+                # Another handler may have completed this rollover while this
+                # handler was waiting for the lock. Never overwrite its archive.
+                if shared_rollover is not None and shared_rollover != self.rolloverAt:
+                    self.rolloverAt = shared_rollover
+                    return
+                self._doRollover(self.rolloverAt if shared_rollover is None else shared_rollover)
+        finally:
+            self.release()
+
+    def _doRollover(self, rollover_at):
+        self.rolloverAt = rollover_at
+        self.stream.flush()
+        current_time = time.time()
+        new_rollover_at = self.computeRollover(current_time)
+        while new_rollover_at <= current_time:
+            new_rollover_at += self.interval
+        if self.when == 'MIDNIGHT' and not self.utc:
+            # Python versions differ in whether computeRollover() corrects an
+            # elapsed 24-hour deadline across DST. If its candidate is not
+            # local midnight, move it to the nearest midnight. A 23:00
+            # candidate belongs to the following midnight; an early-morning
+            # candidate belongs to the preceding one.
+            candidate = time.localtime(new_rollover_at)
+            seconds_since_midnight = (
+                candidate.tm_hour * 3600 + candidate.tm_min * 60 + candidate.tm_sec
+            )
+            if seconds_since_midnight >= 12 * 3600:
+                new_rollover_at += 24 * 3600 - seconds_since_midnight
+            else:
+                new_rollover_at -= seconds_since_midnight
+        if os.path.exists(self.baseFilename):
+            destination = self.rotation_filename(
+                self.baseFilename + "." +
+                # UTC timestamps distinguish deadlines even during DST fallback.
+                time.strftime('%Y-%m-%d_%H-%M-%SZ', time.gmtime(rollover_at)))
+            # Reserve the archive exclusively: retries or reused clock deadlines
+            # must never overwrite an archive from an earlier rollover.
+            archive = destination
+            suffix = 0
+            while True:
+                try:
+                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0)
+                    fd = os.open(archive, flags, 0o600)
+                    output = os.fdopen(fd, 'wb')
+                    break
+                except FileExistsError:
+                    suffix += 1
+                    archive = f'{destination}.{suffix}'
+            try:
+                self._write_rotation({'phase': 'copying', 'archive': archive})
+                with output, open(self.baseFilename, 'rb') as source:
+                    os.chmod(archive, stat.S_IMODE(os.fstat(source.fileno()).st_mode))
+                    shutil.copyfileobj(source, output)
+                    output.flush()
+                    os.fsync(output.fileno())
+                self._write_rotation({'phase': 'ready', 'archive': archive,
+                                      'deadline': new_rollover_at})
+            except Exception:
+                output.close()
+                # If the ready journal was published, preserve the archive for
+                # recovery even if directory synchronization failed.
+                journal = self.baseFilename + '.rotation'
+                if os.path.exists(journal):
+                    with open(journal) as source:
+                        committed = json.load(source)['phase'] == 'ready'
+                    if committed:
+                        raise
+                    self._recover_rotation()
+                elif os.path.exists(archive):
+                    os.unlink(archive)
+                raise
+            self._recover_rotation()
+        else:
+            self._write_rollover(new_rollover_at)
+        self.rolloverAt = new_rollover_at
 
 
 class SubCommand(abc.ABC):
@@ -51,12 +293,22 @@ def setup_logging(name, to_stream=False, filename=None, loglevel=None):
     logger = logging.getLogger()
     logger.setLevel(loglevel.upper())
 
+    # A process can initialize multiple sessions in sequence (and test suites
+    # routinely do). Replace handlers installed by an earlier Concert setup
+    # instead of leaking descriptors and writing every record repeatedly.
+    for handler in list(logger.handlers):
+        if getattr(handler, '_concert_handler', False):
+            logger.removeHandler(handler)
+            handler.close()
+
     if to_stream:
         stream_handler = logging.StreamHandler(sys.stderr)
+        stream_handler._concert_handler = True
         stream_handler.setFormatter(formatter)
         logger.addHandler(stream_handler)
     if filename:
-        file_handler = logging.FileHandler(filename)
+        file_handler = MultiprocessTimedRotatingFileHandler(filename, when='midnight', backupCount=0)
+        file_handler._concert_handler = True
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
 
@@ -349,12 +601,12 @@ class LogCommand(SubCommand):
             cs.exit_if_not_exists(session)
 
             if follow:
-                cmd = 'tail -f {} | grep --line-buffered "{}:"'.format(logfile, session)
+                cmd = 'tail -F {} | grep --line-buffered "{}:"'.format(logfile, session)
             else:
                 cmd = 'grep "{0}:" {1} | less'.format(session, logfile)
         else:
             if follow:
-                cmd = 'tail -f {}'.format(logfile)
+                cmd = 'tail -F {}'.format(logfile)
             else:
                 cmd = 'less {}'.format(logfile)
 
