@@ -82,10 +82,10 @@ class ImagingExperiment(Experiment):
             def make_const_image():
                 return (np.ones(self.shape) * mean).astype(self.dtype)
 
-            if self.random == 'off':
-                image = await run_in_executor(make_const_image)
-            elif self.random == 'single':
-                image = await run_in_executor(make_random_image)
+            image = None
+            if self.random != 'multi':
+                make_image = make_const_image if self.random == 'off' else make_random_image
+                image = await run_in_executor(make_image)
 
             for i in wrap_iterable(list(range(num))):
                 if self.random == 'multi':

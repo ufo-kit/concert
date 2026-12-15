@@ -67,6 +67,10 @@ def test_rescale():
 @slow
 class TestSphereSegmentation(TestCase):
 
+    async def test_requires_images(self):
+        with self.assertRaises(ValueError):
+            await find_sphere_centers(async_generate([]))
+
     async def asyncSetUp(self):
         await super(TestSphereSegmentation, self).asyncSetUp()
         self.x_motor = await ContinuousRotationMotor()

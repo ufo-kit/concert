@@ -697,7 +697,8 @@ class RemoveCommand(SubCommand):
                              'metavar': 'session'}}
         super(RemoveCommand, self).__init__('rm', opts)
 
-    def run(self, sessions=[]):
+    def run(self, sessions=None):
+        sessions = sessions or []
         for session in sessions:
             print("Removing {0}...".format(session))
             cs.remove(session)

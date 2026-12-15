@@ -173,6 +173,7 @@ async def acquire_frames_360(camera, rotation_motor, num_frames, shutter=None, f
 
     Acquire frames around a circle.
     """
+    dark = None
     flat = None
     if await camera.get_state() == 'recording':
         await camera.stop_recording()

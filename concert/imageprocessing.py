@@ -135,6 +135,9 @@ async def find_sphere_centers(producer, supersampling=1, correlation_threshold=N
         coros.append(run_in_executor(_process_one, image))
 
     results = await asyncio.gather(*coros)
+    if not results:
+        raise ValueError("At least one image is required")
+    a = results[0][0]
 
     for i, (image, mask, in_fov) in enumerate(results):
         images.append(image)

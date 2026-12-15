@@ -41,4 +41,3 @@ class ExtensionImporter(object):
             setattr(sys.modules[self.wrapper_module], modname, module)
 
         return module
-        raise ImportError('No module named %s' % fullname)

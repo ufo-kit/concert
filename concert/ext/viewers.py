@@ -1,6 +1,6 @@
 """Opening images in external programs."""
 import abc
-import collections
+from collections.abc import Iterable
 import multiprocessing as mp
 import numpy as np
 import os
@@ -407,7 +407,7 @@ class _ImageUpdaterBase(abc.ABC):
         if not self._loop:
             self._loop = asyncio.get_event_loop()
         if self._receiver:
-            self.unsubscribe()
+            self.unsubscribe(None)
         self._receiver = ZmqReceiver(endpoint=address, reliable=False, rcvhwm=1)
 
     def recv_array(self):
@@ -715,7 +715,7 @@ class _PyplotUpdater(_PyplotUpdaterBase):
         y_item, y_units = get_magnitude_and_unit(data[1])
 
         first = len(self.data[0]) == 0
-        is_iterable = isinstance(x_item, collections.Iterable)
+        is_iterable = isinstance(x_item, Iterable)
         if is_iterable:
             self.data = [list(x_item), list(y_item)]
         else:

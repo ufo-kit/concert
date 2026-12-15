@@ -454,9 +454,9 @@ class GeneralBackproject(InjectProcess):
 
         self._generating = False
         i = 0
+        st = time.perf_counter()
         async for projection in producer:
             if i == 0:
-                st = time.perf_counter()
                 if not self._started:
                     self.start()
                 if self.do_normalization:
@@ -581,7 +581,9 @@ class GeneralBackprojectManager(Parameterizable):
         """Produce projections for backprojectors."""
         for i in range(self.args.number):
             async with self._producer_condition:
-                await self._producer_condition.wait_for(lambda: self._num_received_projections > i)
+                await self._producer_condition.wait_for(
+                    lambda index=i: self._num_received_projections > index
+                )
             yield self.projections[i]
             self._num_processed_projections = i + 1
         LOG.debug(

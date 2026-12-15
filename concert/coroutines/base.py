@@ -242,8 +242,8 @@ async def wait_until(condition, sleep_time=1e-1 * q.s, timeout=None):
     return True within the time specified by it a :class:`.WaitingError` is raised.
     """
     sleep_time = sleep_time.to(q.s).magnitude
+    start = time.time()
     if timeout:
-        start = time.time()
         timeout = timeout.to(q.s).magnitude
 
     while not await condition():

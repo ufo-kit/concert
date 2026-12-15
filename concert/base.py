@@ -653,6 +653,7 @@ class ParameterValue(object):
     def __init__(self, instance, parameter):
         self._lock = asyncio.Lock()
         self._locked = False
+        self._permanently_locked = False
         self._instance = instance
         self._parameter = parameter
         self._saved = []
@@ -823,15 +824,14 @@ class ParameterValue(object):
         cannot be unlocked anymore.
         """
 
-        def unlock_not_allowed():
-            raise LockError("Parameter `{}' cannot be unlocked".format(self._parameter.name))
-
         self._locked = True
         if permanent:
-            self.unlock = unlock_not_allowed
+            self._permanently_locked = True
 
     def unlock(self):
         """Unlock parameter for writing."""
+        if self._permanently_locked:
+            raise LockError("Parameter `{}' cannot be unlocked".format(self._parameter.name))
         self._locked = False
 
     @background
@@ -882,19 +882,19 @@ class QuantityValue(ParameterValue):
         self._user_upper_getter = quantity.user_upper_getter
         self._user_upper_setter = quantity.user_upper_setter
         self._limits_locked = False
+        self._limits_permanently_locked = False
 
     def lock_limits(self, permanent=False):
         """Lock limits, if *permanent* is True the limits cannot be unlocked anymore."""
 
-        def unlock_not_allowed():
-            raise LockError('Limits are locked permanently')
-
         self._limits_locked = True
         if permanent:
-            self.unlock_limits = unlock_not_allowed
+            self._limits_permanently_locked = True
 
     def unlock_limits(self):
         """Unlock limits."""
+        if self._limits_permanently_locked:
+            raise LockError('Limits are locked permanently')
         self._limits_locked = False
 
     @property
