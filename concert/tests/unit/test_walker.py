@@ -74,6 +74,14 @@ class TestDirectoryWalker(TestCase):
         await self.walker.write(async_generate([self.data]), dsetname='foo-{}.tif')
         self.assertTrue(op.exists(op.join(self.path, 'foo-0.tif')))
 
+    async def test_log_to_json_does_not_overwrite(self):
+        await self.walker.log_to_json("first", filename="metadata.json")
+        path = op.join(self.path, "metadata.json")
+        with self.assertRaises(FileExistsError):
+            await self.walker.log_to_json("second", filename="metadata.json")
+        with open(path, encoding="utf-8") as stream:
+            self.assertEqual(stream.read(), "first")
+
     async def test_invalid_ascend(self):
         with self.assertRaises(StorageError):
             await self.walker.ascend()
