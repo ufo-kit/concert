@@ -452,7 +452,8 @@ class DirectoryWalker(Walker):
 
     async def log_to_json(self, payload: str, filename: str = "experiment.json") -> None:
         """
-        Logs experiment metadata as *payload* to a file called experiment.json
+        Logs experiment metadata as *payload* to *filename*. Raises
+        :class:`StorageFileExistsError` if the file already exists.
 
         NOTE: This method does not have to be a coroutine. We still made it so
         to maintain coherence at the api level. With the unification of the
@@ -460,12 +461,15 @@ class DirectoryWalker(Walker):
 
         :param payload: content to write
         :type payload: str
+        :param filename: name of the metadata file
+        :type filename: str
         """
-        with open(
-                file=os.path.join(await self.get_current(), filename),
-                mode="w",
-                encoding="utf-8") as lgf:
-            lgf.write(payload)
+        path = os.path.join(await self.get_current(), filename)
+        try:
+            with open(file=path, mode="x", encoding="utf-8") as lgf:
+                lgf.write(payload)
+        except FileExistsError as error:
+            raise StorageFileExistsError(f"Log file `{path}' already exists.") from error
 
 
 class RemoteDirectoryWalker(Walker):
@@ -613,11 +617,28 @@ class RemoteDirectoryWalker(Walker):
 
     async def log_to_json(self, payload: str, filename: str = "experiment.json") -> None:
         """Implements api layer for writing experiment metadata"""
-        await self.device.log_to_json([payload, filename])
+        try:
+            await self.device.log_to_json([payload, filename])
+        except FileExistsError:
+            raise
+        except Exception as error:
+            args = getattr(error, "args", ())
+            if (args and getattr(args[0], "reason", None) == "PyDs_PythonError"
+                    and ("StorageFileExistsError" in getattr(args[0], "desc", "")
+                         or "FileExistsError" in getattr(args[0], "desc", ""))):
+                raise StorageFileExistsError(
+                    f"Remote log file `{filename}' already exists."
+                ) from error
+            raise
 
 
 class StorageError(Exception):
     """Exception related to logical issues with storage"""
+    ...
+
+
+class StorageFileExistsError(StorageError, FileExistsError):
+    """Exception raised when a storage operation would overwrite an existing file"""
     ...
 
 
