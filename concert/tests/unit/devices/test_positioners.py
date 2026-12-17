@@ -85,6 +85,28 @@ class TestPositionerBase(TestCase):
         assert_almost_equal(position['theta'], 90 * q.deg)
         assert await positioner.get_target_as_dict() == position
 
+    async def test_dof_spec_variants(self):
+        positioner = await Positioner(dofs=[
+            ('u', 'millimeter'),
+            ('theta', {'units': 'deg'}),
+        ])
+        assert positioner.get_dof_unit('u') == q.mm
+        assert positioner.get_dof_unit('theta') == q.deg
+        await positioner.move_absolute(u=2 * q.mm, theta=90 * q.deg)
+        assert_almost_equal(await positioner.get_u(), 2 * q.mm)
+
+        with self.assertRaises(PositionerError):
+            await Positioner(dofs=[('a', q.mm, 'invalid')])
+        with self.assertRaises(PositionerError):
+            await Positioner(dofs={'a': {'lower': -1 * q.mm}})
+        with self.assertRaises(PositionerError):
+            await Positioner(dofs={'a': None})
+
+    async def test_dummy_initial_positions(self):
+        positioner = await Positioner(positions={'x': 2 * q.mm})
+        assert_almost_equal(await positioner.get_x(), 2 * q.mm)
+        assert_almost_equal(await positioner.get_target_x(), 2 * q.mm)
+
     async def test_move_absolute(self):
         position = {
             'x': 1.0 * q.mm,
@@ -186,6 +208,34 @@ class TestPositionerBase(TestCase):
     async def test_is_at_target(self):
         assert await self.positioner.get_is_at_target()
 
+    async def test_move_rejected_when_not_at_target(self):
+        positioner = await Positioner()
+
+        async def not_at_target():
+            return False
+
+        positioner._get_is_at_target = not_at_target
+        with self.assertRaises(PositionerError):
+            await positioner.move_absolute(x=1 * q.mm)
+        assert_almost_equal(await positioner.get_x(), 0 * q.mm)
+
+    async def test_dof_motor_home_and_stop(self):
+        async with self.positioner.dof_motor_context('x') as motor:
+            await motor.home()
+            calls = []
+
+            async def emergency_stop():
+                calls.append('emergency')
+
+            async def stop():
+                calls.append('stop')
+
+            self.positioner._emergency_stop = emergency_stop
+            await motor._stop()
+            self.positioner._stop = stop
+            await motor._stop()
+            assert calls == ['emergency', 'stop']
+
     async def test_get_dof_motor(self):
         x_motor = await self.positioner.get_dof_motor('x')
         assert isinstance(x_motor, BaseLinearMotor)
@@ -230,6 +280,13 @@ class TestPositionerBase(TestCase):
         with self.assertRaises(RuntimeError):
             await self.positioner.release_dof_motor()
 
+        x_motor = await self.positioner.get_dof_motor('x')
+        with self.assertRaises(RuntimeError):
+            await self.positioner.release_dof_motor('y')
+        await self.positioner.release_dof_motor('x')
+        with self.assertRaises(RuntimeError):
+            await x_motor.get_position()
+
     async def test_dof_motor_context(self):
         async with self.positioner.dof_motor_context('y') as motor:
             assert isinstance(motor, BaseLinearMotor)
@@ -257,6 +314,8 @@ class TestPositionerBase(TestCase):
     async def test_get_dof_motor_invalid_dof(self):
         with self.assertRaises(ValueError):
             await self.positioner.get_dof_motor('foo')
+        with self.assertRaises(PositionerError):
+            self.positioner.get_dof_unit('foo')
 
     async def test_get_dof_motor_custom_dofs(self):
         positioner = await Positioner(dofs={'u': q.m, 'theta': q.rad})
@@ -398,11 +457,23 @@ class TestMotorPositioner(TestCase):
         assert_almost_equal(await motor.get_position(), -1 * q.mm)
         assert_almost_equal(await positioner.get_theta(), np.pi / 2 * q.rad)
 
+        iterable_positioner = await MotorPositioner(motors=[
+            ('u', await LinearMotor()),
+        ])
+        assert iterable_positioner.dof_names == ('u',)
+
     async def test_invalid_motor(self):
         with self.assertRaises(TypeError):
             MotorDof(object())
         with self.assertRaises(PositionerError):
             await MotorPositioner(motors={'x': object()})
+        with self.assertRaises(PositionerError):
+            await MotorPositioner(motors={'x': {'unit': q.mm}})
+        with self.assertRaises(PositionerError):
+            await MotorPositioner(motors={'x': {
+                'motor': await LinearMotor(),
+                'unknown_option': 1,
+            }})
         with self.assertRaises(PositionerError):
             await MotorPositioner(motors={})
 
@@ -451,6 +522,17 @@ class TestMotorPositioner(TestCase):
 
         self.motors['x'].get_state = broken_state
         assert await self.positioner.get_state() == 'unknown'
+
+    async def test_combined_state_custom_state(self):
+        async def standby():
+            return 'standby'
+
+        async def custom():
+            return 'warmup'
+
+        self.motors['x'].get_state = standby
+        self.motors['y'].get_state = custom
+        assert await self.positioner.get_state() == 'warmup'
 
     async def test_rollback_on_failure(self):
         positioner = await MotorPositioner(motors={
@@ -510,3 +592,117 @@ class TestMotorPositioner(TestCase):
                 motors={'x': await LinearMotor()},
                 on_failure='explode',
             )
+
+    async def test_rollback_failure_is_reported(self):
+        motor_x = await LinearMotor()
+        motor_y = await LinearMotor()
+        positioner = await MotorPositioner(motors={'x': motor_x, 'y': motor_y})
+        await positioner.move_absolute(x=1 * q.mm, y=1 * q.mm)
+
+        calls = 0
+
+        async def failing_set_position(position):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                await asyncio.sleep(0.002)
+                raise RuntimeError('move failed')
+            raise RuntimeError('rollback failed')
+
+        motor_y.set_position = failing_set_position
+
+        with self.assertRaises(MovementError) as context:
+            await positioner.move_absolute(x=5 * q.mm, y=5 * q.mm)
+
+        assert 'move failed' in str(context.exception)
+        assert 'rollback failed' in str(context.exception)
+        assert context.exception.rollback_errors
+        position = await positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 1 * q.mm)
+        assert_almost_equal(position['y'], 1 * q.mm)
+        assert await positioner.get_target_as_dict() == position
+
+    async def test_failure_stops_still_moving_motor(self):
+        motor_x = await LinearMotor()
+        await motor_x.set_motion_velocity(1 * q.mm / q.s)
+        motor_y = await LinearMotor()
+        positioner = await MotorPositioner(
+            motors={'x': motor_x, 'y': motor_y},
+            on_failure='stop',
+        )
+
+        async def failing_set_position(position):
+            await asyncio.sleep(0.02)
+            raise RuntimeError('motor failed')
+
+        motor_y.set_position = failing_set_position
+
+        with self.assertRaises(MovementError):
+            await positioner.move_absolute(x=10 * q.mm, y=10 * q.mm)
+
+        assert await motor_x.get_state() == 'standby'
+        position_x = await motor_x.get_position()
+        assert 0 * q.mm < position_x < 1 * q.mm
+        assert_almost_equal(await positioner.get_target_x(), position_x)
+
+    async def test_cancellation_stops_motors_and_syncs_targets(self):
+        motor_x = await LinearMotor()
+        await motor_x.set_motion_velocity(1 * q.mm / q.s)
+        motor_y = await LinearMotor()
+        await motor_y.set_motion_velocity(1 * q.mm / q.s)
+        positioner = await MotorPositioner(motors={'x': motor_x, 'y': motor_y})
+
+        task = positioner.move_absolute(x=10 * q.mm, y=10 * q.mm)
+        for _ in range(100):
+            if (await motor_x.get_state() == 'moving'
+                    and await motor_y.get_state() == 'moving'):
+                break
+            await asyncio.sleep(0.001)
+        else:
+            self.fail("Motors did not start moving")
+
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        assert await motor_x.get_state() == 'standby'
+        assert await motor_y.get_state() == 'standby'
+        position = await positioner.get_position_as_dict()
+        target = await positioner.get_target_as_dict()
+        assert target == position
+        assert 0 * q.mm < position['x'] < 1 * q.mm
+        assert not positioner._staged_targets
+        assert not positioner._pending_dofs
+
+    async def test_stop_motor_errors_are_collected(self):
+        motor_x = await LinearMotor()
+        motor_y = await LinearMotor()
+        positioner = await MotorPositioner(motors={'x': motor_x, 'y': motor_y})
+
+        async def broken_state():
+            raise RuntimeError('state failed')
+
+        async def moving():
+            return 'moving'
+
+        async def failing_stop():
+            raise RuntimeError('stop failed')
+
+        motor_x.get_state = broken_state
+        motor_y.get_state = moving
+        motor_y.stop = failing_stop
+
+        errors = await positioner._stop_motors()
+        assert len(errors) == 2
+        assert 'state failed' in str(errors[0])
+        assert 'stop failed' in str(errors[1])
+
+    async def test_emergency_stop(self):
+        calls = []
+        for name, motor in self.motors.items():
+            async def stop(name=name):
+                calls.append(name)
+            motor.emergency_stop = stop
+
+        await self.positioner.emergency_stop()
+        assert sorted(calls) == sorted(self.motors)
