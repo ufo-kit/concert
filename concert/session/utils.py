@@ -358,7 +358,11 @@ def get_default_table(field_names, widths=None):
     list of table header strings."""
     table = prettytable.PrettyTable(field_names)
     table.border = True
-    table.hrules = prettytable.ALL
+    try:
+        # prettytable >= 3.12 provides enums and deprecates the ALL constant.
+        table.hrules = prettytable.HRuleStyle.ALL
+    except AttributeError:
+        table.hrules = prettytable.ALL
     table.vertical_char = ' '
     table.junction_char = '-'
 

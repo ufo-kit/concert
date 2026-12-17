@@ -1,4 +1,4 @@
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 # Set necessary environment variables
 ENV TZ=DE
@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y \
     libzmq5-dev \
 	libjson-c-dev \
     libjson-glib-dev \
+    libtiff-dev \
     iputils-ping \
     iproute2 \
     netcat-traditional \
@@ -53,7 +54,7 @@ WORKDIR /home/libuca
 
 RUN mkdir build && \
     cd build && \
-    cmake .. && \
+    cmake .. -DCMAKE_C_FLAGS="-Wno-error=return-mismatch" && \
     make && \
     make install
 
@@ -61,7 +62,7 @@ WORKDIR /home/uca-net
 
 RUN mkdir build && \
     cd build && \
-    cmake .. && \
+    cmake .. -DCMAKE_C_FLAGS="-Wno-error=return-mismatch" && \
     make && \
     make install
 
