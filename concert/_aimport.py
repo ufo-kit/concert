@@ -62,12 +62,12 @@ def eval_source(source: bytes, module_dict: dict, filename: str = ''):
 
         if inspect.iscoroutine(result):
             try:
-                loop = asyncio.get_event_loop_policy().get_event_loop()
+                loop = asyncio.get_event_loop()
             except RuntimeError as err:
                 if threading.current_thread() is not threading.main_thread():
                     # If we are in a different thread we create the loop if not existing
                     # (RuntimeError raised).
-                    loop = asyncio.get_event_loop_policy().new_event_loop()
+                    loop = asyncio.new_event_loop()
                 else:
                     raise err
 
