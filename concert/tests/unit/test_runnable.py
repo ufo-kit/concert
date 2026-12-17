@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 
-from concert.base import RunnableParameterizable, StateError, TransitionNotAllowed
+from concert.base import Parameter, RunnableParameterizable, StateError, TransitionNotAllowed
 from concert.coroutines.base import background
 from concert.experiments.base import Acquisition, local
 from concert.runnable import ManagedRunnable
@@ -182,3 +182,40 @@ class TestManagedRunnableLifecycle(unittest.IsolatedAsyncioTestCase):
                     await runnable.run()
 
                 self.assertEqual(await runnable.get_state(), "error")
+
+
+class MetadataDevice(ManagedRunnable):
+    value = Parameter()
+
+    async def __ainit__(self, **kwargs):
+        self._value = "ready"
+        await super().__ainit__(**kwargs)
+
+    async def _get_value(self):
+        return self._value
+
+    async def _run(self):
+        pass
+
+
+class TestManagedRunnableDeviceLogging(unittest.IsolatedAsyncioTestCase):
+    async def test_remove_device_from_metadata(self):
+        runnable = await MetadataDevice()
+        device = await MetadataDevice()
+        runnable.add_device_to_log("device", device)
+        runnable.add_device_to_log("optional", device, optional=True)
+
+        metadata = json.loads(await runnable._prepare_metadata_str())
+        self.assertIn("device", metadata)
+        self.assertIn("optional", metadata)
+
+        runnable.remove_device_from_log("device")
+        runnable.remove_device_from_log("optional")
+        metadata = json.loads(await runnable._prepare_metadata_str())
+        self.assertNotIn("device", metadata)
+        self.assertNotIn("optional", metadata)
+
+        with self.assertRaises(ValueError):
+            runnable.remove_device_from_log("device")
+        with self.assertRaises(ValueError):
+            runnable.remove_device_from_log("optional")
