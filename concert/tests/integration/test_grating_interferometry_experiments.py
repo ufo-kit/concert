@@ -288,3 +288,16 @@ class TestSinFitAddon(TestSynchrotronGratingInterferometryStepping):
                                msg="object period 1.1")
         self.assertAlmostEqual(self.phase_stepping_addon.reference_period[2, 2], 1.1, places=3,
                                msg="reference period 1.1")
+
+    async def test_mask_threshold(self):
+        self.assertAlmostEqual(
+            await self.phase_stepping_addon.get_mask_threshold(),
+            0.01,
+            places=6
+        )
+        await self.phase_stepping_addon.set_mask_threshold(0.2)
+        self.assertAlmostEqual(
+            await self.phase_stepping_addon.get_mask_threshold(),
+            0.2,
+            places=6
+        )

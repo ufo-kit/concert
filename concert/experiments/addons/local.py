@@ -1,6 +1,6 @@
 import os
 import numpy as np
-from scipy.optimize import curve_fit
+from concert.base import Parameter
 from concert.coroutines.base import async_generate, background
 from concert.coroutines.sinks import Accumulate
 from concert.experiments.addons import base
@@ -284,7 +284,7 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
                 await self._write_single_image("differential_phase_in_rad.tif",
                                                self.diff_phase_in_rad)
 
-    async def _process_data(self, stepping, dark):
+    def _make_stepping_curve(self, stepping, dark):
         stepping_curve = np.zeros((stepping[0].shape[0],
                                    stepping[0].shape[1],
                                    len(stepping)),
@@ -294,6 +294,9 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
                 stepping_curve[:, :, i] = step - dark
             else:
                 stepping_curve[:, :, i] = step
+        return stepping_curve
+
+    async def _process_fourier(self, stepping_curve):
         fft_object = np.fft.fft(stepping_curve)
         with np.errstate(divide='ignore', invalid='ignore'):
             fft_object = fft_object[:, :, (0, await self._experiment.get_num_periods())] / (
@@ -302,6 +305,11 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
             phase = np.angle(fft_object[:, :, 1])
             visibility = (2. * np.absolute(fft_object[:, :, 1])) / np.real(fft_object[:, :, 0])
             intensity = np.abs(np.real(fft_object[:, :, 0]))
+        return intensity, phase, visibility
+
+    async def _process_data(self, stepping, dark):
+        stepping_curve = self._make_stepping_curve(stepping, dark)
+        intensity, phase, visibility = await self._process_fourier(stepping_curve)
         return intensity, phase, visibility, np.ones_like(intensity)
 
     async def _write_single_image(self, name, image):
@@ -342,50 +350,202 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
         return self.diff_phase_in_rad
 
 
-class PhaseGratingSteppingSinFit(PhaseGratingSteppingFourierProcessing):
-    async def _process_data(self, stepping, dark):
-        stepping_curve = np.zeros(
-            (
-                stepping[0].shape[0],
-                stepping[0].shape[1],
-                len(stepping)
-            ),
-            dtype=np.float32
-        )
-        for i, step in enumerate(stepping):
-            if dark is not None:
-                stepping_curve[:, :, i] = step - dark
-            else:
-                stepping_curve[:, :, i] = step
+def _solve_sinusoid_linear(x, y, frequency):
+    """Solve y = A * cos(b * x) + B * sin(b * x) + d for A, B, d."""
+    bx = frequency[:, None] * x[None, :]
+    cos_bx = np.cos(bx)
+    sin_bx = np.sin(bx)
+    design = np.stack((cos_bx, sin_bx, np.ones_like(cos_bx)), axis=2)
+    design_t = np.swapaxes(design, 1, 2)
+    design_t_design = design_t @ design
+    ridge = 1e-12 * np.maximum(
+        np.trace(design_t_design, axis1=1, axis2=2),
+        1.0
+    )
+    for i in range(3):
+        design_t_design[:, i, i] += ridge
+    design_t_y = (design_t @ y[:, :, None])[:, :, 0]
+    beta = np.linalg.solve(design_t_design, design_t_y[:, :, None])[:, :, 0]
+    prediction = np.einsum('nsi,ni->ns', design, beta)
+    return beta, prediction, design, design_t_design, cos_bx, sin_bx
 
-        def cos_fit(x, a, b, c, d):
-            return a * np.cos(b * x + c) + d
+
+def _fit_sinusoids(x, y, initial_frequency, max_iter=30, tolerance=1e-7):
+    """Fit sinusoids to a batch of curves with a vectorized variable-projection Gauss-Newton."""
+    frequency = np.maximum(initial_frequency.astype(np.float64), 1e-6)
+    x = x.astype(np.float64)
+    y = y.astype(np.float64)
+    beta, prediction, design, design_t_design, cos_bx, sin_bx = _solve_sinusoid_linear(
+        x, y, frequency
+    )
+    residual = y - prediction
+    sse = np.sum(residual * residual, axis=1)
+    damping = np.full(len(frequency), 1e-3)
+    active = np.ones(len(frequency), dtype=bool)
+
+    for _ in range(max_iter):
+        indices = np.flatnonzero(active)
+        if not len(indices):
+            break
+
+        current_beta = beta[indices]
+        current_residual = residual[indices]
+        current_sse = sse[indices]
+        current_frequency = frequency[indices]
+        current_design = design[indices]
+        current_design_t_design = design_t_design[indices]
+        current_cos = cos_bx[indices]
+        current_sin = sin_bx[indices]
+        current_damping = damping[indices]
+
+        # Derivative of the model with respect to frequency.
+        derivative = (
+            current_beta[:, 1, None] * current_cos
+            - current_beta[:, 0, None] * current_sin
+        ) * x[None, :]
+        design_t_derivative = np.einsum('nsi,ns->ni', current_design, derivative)
+        coefficients = np.linalg.solve(
+            current_design_t_design,
+            design_t_derivative[:, :, None]
+        )[:, :, 0]
+        projected_derivative = derivative - np.einsum(
+            'nsi,ni->ns',
+            current_design,
+            coefficients
+        )
+        numerator = np.sum(current_residual * projected_derivative, axis=1)
+        denominator = np.sum(projected_derivative * projected_derivative, axis=1)
+        step = np.zeros_like(numerator)
+        valid_denominator = denominator > 1e-20
+        step[valid_denominator] = (
+            numerator[valid_denominator]
+            / (denominator[valid_denominator] * (1.0 + current_damping[valid_denominator]))
+        )
+        # Limit large jumps to stay in the basin of the FFT peak.
+        max_step = 0.1 * np.maximum(current_frequency, 1.0)
+        step = np.clip(step, -max_step, max_step)
+        candidate_frequency = np.maximum(current_frequency + step, 1e-6)
+        candidate = _solve_sinusoid_linear(x, y[indices], candidate_frequency)
+        candidate_prediction = candidate[1]
+        candidate_residual = y[indices] - candidate_prediction
+        candidate_sse = np.sum(candidate_residual * candidate_residual, axis=1)
+
+        improved = candidate_sse < current_sse
+        accepted = np.flatnonzero(improved)
+        if len(accepted):
+            full_indices = indices[accepted]
+            frequency[full_indices] = candidate_frequency[accepted]
+            beta[full_indices] = candidate[0][accepted]
+            prediction[full_indices] = candidate_prediction[accepted]
+            residual[full_indices] = candidate_residual[accepted]
+            sse[full_indices] = candidate_sse[accepted]
+            design[full_indices] = candidate[2][accepted]
+            design_t_design[full_indices] = candidate[3][accepted]
+            cos_bx[full_indices] = candidate[4][accepted]
+            sin_bx[full_indices] = candidate[5][accepted]
+            damping[full_indices] = np.maximum(
+                current_damping[accepted] / 3.0,
+                1e-9
+            )
+
+        rejected = np.flatnonzero(~improved)
+        if len(rejected):
+            full_indices = indices[rejected]
+            damping[full_indices] = current_damping[rejected] * 10.0
+
+        tiny_step = np.abs(step) <= 1e-9 * np.maximum(1.0, np.abs(current_frequency))
+        negligible_improvement = improved & (
+            (current_sse - candidate_sse) <= tolerance * np.maximum(current_sse, 1e-12)
+        )
+        stuck = (~improved) & (current_damping * 10.0 > 1e10)
+        converged = (
+            tiny_step
+            | (denominator <= 1e-20)
+            | negligible_improvement
+            | stuck
+        )
+        active[indices[converged]] = False
+
+    amplitude = np.hypot(beta[:, 0], beta[:, 1])
+    phase = np.arctan2(-beta[:, 1], beta[:, 0])
+    offset = beta[:, 2]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        visibility = amplitude / offset
+    return offset, phase, visibility, frequency
+
+
+class PhaseGratingSteppingSinFit(PhaseGratingSteppingFourierProcessing):
+    mask_threshold = Parameter(
+        help="Minimum relative intensity and visibility required to fit a pixel"
+    )
+    _mask_threshold = 0.01
+
+    async def _get_mask_threshold(self):
+        return self._mask_threshold
+
+    async def _set_mask_threshold(self, threshold):
+        self._mask_threshold = float(threshold)
+
+    async def _process_data(self, stepping, dark):
+        stepping_curve = self._make_stepping_curve(stepping, dark)
+        intensity, phase, visibility = await self._process_fourier(stepping_curve)
+
+        # Fall back to the Fourier result for masked or unstable pixels.
+        fit_intensity = np.nan_to_num(intensity, nan=0.0, posinf=0.0, neginf=0.0)
+        fit_phase = np.nan_to_num(phase, nan=0.0, posinf=0.0, neginf=0.0)
+        fit_visibility = np.nan_to_num(visibility, nan=0.0, posinf=0.0, neginf=0.0)
+        fit_period = np.ones_like(fit_intensity)
+
+        threshold = await self.get_mask_threshold()
+        if np.any(np.isfinite(intensity)):
+            max_intensity = np.nanmax(intensity)
+        else:
+            max_intensity = 0.0
+        valid = (
+            np.isfinite(intensity)
+            & np.isfinite(phase)
+            & np.isfinite(visibility)
+            & (intensity > 0)
+            & (intensity >= threshold * max_intensity)
+            & (visibility >= threshold)
+        )
+
+        valid_indices = np.flatnonzero(valid.reshape(-1))
+        if not len(valid_indices):
+            return fit_intensity, fit_phase, fit_visibility, fit_period
+
         x_data = np.arange(
             start=0,
             stop=await self._experiment.get_num_periods() * 2 * np.pi,
             step=2 * np.pi / await self._experiment.get_num_steps_per_period()
         )
+        curves = stepping_curve.reshape(-1, stepping_curve.shape[2])
+        flat_intensity = fit_intensity.reshape(-1)
+        flat_phase = fit_phase.reshape(-1)
+        flat_visibility = fit_visibility.reshape(-1)
+        flat_period = fit_period.reshape(-1)
+        batch_size = max(1, min(65536, 2_000_000 // max(len(x_data), 1)))
 
-        def fit(y_measured):
-            try:
-                popt, pcov = curve_fit(
-                    cos_fit,
-                    x_data,
-                    y_measured,
-                    p0=[np.abs(0.1 * np.mean(y_measured)), 1, 1e-9, np.abs(np.mean(y_measured))],
-                    bounds=[0, np.inf]
-                )
-            except ValueError:
-                popt = [-1, -1, -1, -1]
-            return popt
+        for start in range(0, len(valid_indices), batch_size):
+            batch_indices = valid_indices[start:start + batch_size]
+            y_batch = curves[batch_indices]
+            fitted_intensity, fitted_phase, fitted_visibility, fitted_period = (
+                _fit_sinusoids(x_data, y_batch, np.ones(len(batch_indices)))
+            )
+            good = (
+                np.isfinite(fitted_intensity)
+                & np.isfinite(fitted_phase)
+                & np.isfinite(fitted_visibility)
+                & np.isfinite(fitted_period)
+                & (fitted_intensity > 0)
+            )
+            good_indices = batch_indices[good]
+            flat_intensity[good_indices] = fitted_intensity[good]
+            flat_phase[good_indices] = fitted_phase[good]
+            flat_visibility[good_indices] = fitted_visibility[good]
+            flat_period[good_indices] = fitted_period[good]
 
-        fit_values = np.apply_along_axis(fit, 2, stepping_curve)
-        return (
-            fit_values[:, :, 3],
-            fit_values[:, :, 2],
-            fit_values[:, :, 0] / fit_values[:, :, 3],
-            fit_values[:, :, 1]
-        )
+        return fit_intensity, fit_phase, fit_visibility, fit_period
 
 
 class PCOTimestampCheck(base.Addon):
