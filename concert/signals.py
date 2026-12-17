@@ -21,6 +21,7 @@ class _Connection:
         self._receiver = None
         self._listener = None
         self._func = func
+        self._method_name = None
 
         if weak and receiver is not None:
             try:
@@ -32,12 +33,23 @@ class _Connection:
             if func is not None:
                 # Reconstruct the bound method from the weak receiver at emit time.
                 self._listener = None
+            elif self._builtin_bound_to(listener, receiver):
+                # Built-in bound methods have no __func__; keep only the method
+                # name and reconstruct the bound method from the weak receiver.
+                self._method_name = listener.__name__
+                self._listener = None
             else:
                 self._listener = listener
             return
 
         self._receiver = receiver
         self._listener = listener
+
+    @staticmethod
+    def _builtin_bound_to(listener, receiver):
+        return (getattr(listener, "__self__", None) is receiver
+                and getattr(listener, "__func__", None) is None
+                and getattr(listener, "__name__", None) is not None)
 
     def alive(self):
         if self._receiver_ref is None:
@@ -58,6 +70,8 @@ class _Connection:
                 return None
             if self._func is not None:
                 return self._func.__get__(receiver, type(receiver))
+            if self._method_name is not None:
+                return getattr(receiver, self._method_name)
         return self._listener
 
     def listener_matches(self, listener, func):
@@ -65,6 +79,12 @@ class _Connection:
             return self._func == func
         if self._func is not None and self._func == listener:
             return True
+        if self._method_name is not None:
+            listener_self = getattr(listener, "__self__", None)
+            return (listener_self is not None
+                    and self.receiver_is(listener_self)
+                    and getattr(listener, "__func__", None) is None
+                    and getattr(listener, "__name__", None) == self._method_name)
         if self._listener is None:
             return False
         if self._listener == listener:

@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 import gc
 import weakref
 
@@ -108,6 +109,28 @@ class TestSignalClass(TestCase):
         self.assertIsNone(receiver_ref())
         emitter.changed.emit(2)
         self.assertEqual(received, [1])
+
+    def test_weak_builtin_bound_listener_is_disconnected_automatically(self):
+        emitter = _Emitter()
+        receiver = deque()
+        receiver_ref = weakref.ref(receiver)
+        emitter.changed.connect(receiver.append)
+        emitter.changed.emit(1)
+        self.assertEqual(list(receiver), [1])
+
+        del receiver
+        gc.collect()
+
+        self.assertIsNone(receiver_ref())
+        emitter.changed.emit(2)
+
+    def test_disconnect_weak_builtin_bound_listener(self):
+        emitter = _Emitter()
+        receiver = deque()
+        emitter.changed.connect(receiver.append)
+        self.assertEqual(emitter.changed.disconnect(receiver.append), 1)
+        emitter.changed.emit(1)
+        self.assertEqual(list(receiver), [])
 
     def test_strong_receiver_connection(self):
         emitter = _Emitter()
