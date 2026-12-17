@@ -190,6 +190,22 @@ Shutters
 .. autoclass:: concert.devices.shutters.dummy.Shutter
 
 
+Slits
+-----
+
+.. autoclass:: concert.devices.slits.base.Slits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.BladeSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.BladeSlits
+    :show-inheritance:
+    :members:
+
+
 Storage rings
 -------------
 
