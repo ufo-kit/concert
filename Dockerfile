@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y \
     libzmq5-dev \
 	libjson-c-dev \
     libjson-glib-dev \
+    libtiff-dev \
     iputils-ping \
     iproute2 \
     netcat-traditional \
