@@ -201,7 +201,15 @@ Slits
     :show-inheritance:
     :members:
 
+.. autoclass:: concert.devices.slits.base.GapSlits
+    :show-inheritance:
+    :members:
+
 .. autoclass:: concert.devices.slits.dummy.BladeSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.GapSlits
     :show-inheritance:
     :members:
 

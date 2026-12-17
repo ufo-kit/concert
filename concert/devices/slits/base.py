@@ -125,6 +125,43 @@ class _BladeSlitAxis(_SlitAxis):
         await _stop_motors(*self._motors)
 
 
+class _GapSlitAxis(_SlitAxis):
+    """Single slit axis driven by dedicated gap and offset motors."""
+
+    def __init__(self, *, motor_gap, motor_offset,
+                 gap_center=0 * q.mm, offset_center=0 * q.mm,
+                 gap_inverted=False, offset_inverted=False):
+        self._motor_gap = motor_gap
+        self._motor_offset = motor_offset
+        self._gap_center = gap_center
+        self._offset_center = offset_center
+        self._gap_inverted = gap_inverted
+        self._offset_inverted = offset_inverted
+        self._motors = (motor_gap, motor_offset)
+
+    async def get_gap(self):
+        return await _get_motor_position(self._motor_gap, self._gap_center,
+                                         self._gap_inverted)
+
+    async def set_gap(self, value):
+        await _set_motor_position(self._motor_gap, self._gap_center,
+                                  self._gap_inverted, value)
+
+    async def get_offset(self):
+        return await _get_motor_position(self._motor_offset, self._offset_center,
+                                         self._offset_inverted)
+
+    async def set_offset(self, value):
+        await _set_motor_position(self._motor_offset, self._offset_center,
+                                  self._offset_inverted, value)
+
+    async def get_state(self):
+        return await _get_motor_state(*self._motors)
+
+    async def emergency_stop(self):
+        await _stop_motors(*self._motors)
+
+
 class Slits(Device):
     """Base class for two-dimensional slits with independent vertical and horizontal axes."""
 
@@ -293,3 +330,76 @@ class BladeSlits(Slits):
                                 horizontal_axis=horizontal_axis, **kwargs)
 
 
+class GapSlits(Slits):
+    """
+    Slit composed of two blade pairs whose gap and offset are each driven by a dedicated physical
+    motor. Blade positions are derived from the gap and offset motor positions. Moving a blade
+    changes the gap by the full movement and the offset by half of the movement so that the
+    opposing blade stays in place.
+    """
+
+    async def __ainit__(self,
+                        *,
+                        motor_vertical_gap: LinearMotor,
+                        motor_vertical_offset: LinearMotor,
+                        motor_horizontal_gap: LinearMotor,
+                        motor_horizontal_offset: LinearMotor,
+                        vertical_gap_center=0 * q.mm,
+                        vertical_offset_center=0 * q.mm,
+                        horizontal_gap_center=0 * q.mm,
+                        horizontal_offset_center=0 * q.mm,
+                        vertical_gap_inverted=False,
+                        vertical_offset_inverted=False,
+                        horizontal_gap_inverted=False,
+                        horizontal_offset_inverted=False,
+                        **kwargs):
+        """
+        Initialize the GapSlits.
+
+        :param motor_vertical_gap: Motor controlling the vertical gap.
+        :param motor_vertical_offset: Motor controlling the vertical offset.
+        :param motor_horizontal_gap: Motor controlling the horizontal gap.
+        :param motor_horizontal_offset: Motor controlling the horizontal offset.
+        :param vertical_gap_center: Motor position corresponding to a zero vertical gap.
+        :param vertical_offset_center: Motor position corresponding to a zero vertical offset.
+        :param horizontal_gap_center: Motor position corresponding to a zero horizontal gap.
+        :param horizontal_offset_center: Motor position corresponding to a zero horizontal offset.
+        :param vertical_gap_inverted: True if a negative motor position increases the vertical
+            gap.
+        :param vertical_offset_inverted: True if a negative motor position increases the vertical
+            offset.
+        :param horizontal_gap_inverted: True if a negative motor position increases the horizontal
+            gap.
+        :param horizontal_offset_inverted: True if a negative motor position increases the
+            horizontal offset.
+        """
+        self._motor_vertical_gap = motor_vertical_gap
+        self._motor_vertical_offset = motor_vertical_offset
+        self._motor_horizontal_gap = motor_horizontal_gap
+        self._motor_horizontal_offset = motor_horizontal_offset
+        self._vertical_gap_center = vertical_gap_center
+        self._vertical_offset_center = vertical_offset_center
+        self._horizontal_gap_center = horizontal_gap_center
+        self._horizontal_offset_center = horizontal_offset_center
+        self._vertical_gap_inverted = vertical_gap_inverted
+        self._vertical_offset_inverted = vertical_offset_inverted
+        self._horizontal_gap_inverted = horizontal_gap_inverted
+        self._horizontal_offset_inverted = horizontal_offset_inverted
+        vertical_axis = _GapSlitAxis(
+            motor_gap=motor_vertical_gap,
+            motor_offset=motor_vertical_offset,
+            gap_center=vertical_gap_center,
+            offset_center=vertical_offset_center,
+            gap_inverted=vertical_gap_inverted,
+            offset_inverted=vertical_offset_inverted,
+        )
+        horizontal_axis = _GapSlitAxis(
+            motor_gap=motor_horizontal_gap,
+            motor_offset=motor_horizontal_offset,
+            gap_center=horizontal_gap_center,
+            offset_center=horizontal_offset_center,
+            gap_inverted=horizontal_gap_inverted,
+            offset_inverted=horizontal_offset_inverted,
+        )
+        await super().__ainit__(vertical_axis=vertical_axis,
+                                horizontal_axis=horizontal_axis, **kwargs)

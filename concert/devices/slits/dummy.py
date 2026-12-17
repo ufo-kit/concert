@@ -15,3 +15,14 @@ class BladeSlits(base.BladeSlits):
                                 **kwargs)
 
 
+class GapSlits(base.GapSlits):
+    """Slit composed of four dummy linear motors controlling gaps and offsets."""
+
+    async def __ainit__(self, **kwargs):
+        await super().__ainit__(motor_vertical_gap=await LinearMotor(position=2 * q.mm),
+                                motor_vertical_offset=await LinearMotor(position=0 * q.mm),
+                                motor_horizontal_gap=await LinearMotor(position=2 * q.mm),
+                                motor_horizontal_offset=await LinearMotor(position=0 * q.mm),
+                                **kwargs)
+
+
