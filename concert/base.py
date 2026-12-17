@@ -697,6 +697,17 @@ class ParameterValue(object):
         return self._parameter.data
 
     @property
+    def help(self):
+        """Human-readable parameter documentation, without accessing hardware."""
+        return self._parameter.help
+
+    @property
+    def readable(self):
+        """Return True if a getter is implemented."""
+        return (getattr(self._instance, '_get_' + self.name) is not _getter_not_implemented
+                or self._parameter.fget is not None)
+
+    @property
     def writable(self):
         """Return True if the parameter is writable."""
         return (getattr(self._instance, '_set_' + self.name) is not _setter_not_implemented
@@ -731,6 +742,10 @@ class ParameterValue(object):
             getter = self._parameter.get_getter(self._instance)
             return await getter(*self._parameter.data_args)
         except asyncio.CancelledError:
+            # Keep the historical None return, but let async clients distinguish
+            # it from a successful None read on Python versions without
+            # Task.cancelling() (including Python 3.10).
+            asyncio.current_task()._concert_read_cancelled = True
             LOG.debug('getter cancelled %s', self._parameter.name)
         except AccessorNotImplementedError:
             raise ReadAccessError(self.name)
@@ -849,6 +864,11 @@ class ParameterValue(object):
 class StateValue(ParameterValue):
     """Special :class:`.ParameterValue` implementing state parameter."""
 
+    @property
+    def readable(self):
+        """Software state is readable too, when a default is provided."""
+        return super().readable or self._parameter.default is not None
+
     @background
     async def get(self, wait_on=None):
         if wait_on:
@@ -896,6 +916,11 @@ class QuantityValue(ParameterValue):
     def unlock_limits(self):
         """Unlock limits."""
         self._limits_locked = False
+
+    @property
+    def limits_locked(self):
+        """Whether changing the user limits is currently forbidden."""
+        return self._limits_locked
 
     @property
     def lower(self):
@@ -1104,7 +1129,12 @@ class QuantityValue(ParameterValue):
 
     @background
     async def get(self, wait_on=None):
-        value = await super(QuantityValue, self).get(wait_on=wait_on)
+        task = super(QuantityValue, self).get(wait_on=wait_on)
+        value = await task
+        if getattr(task, '_concert_read_cancelled', False):
+            # ParameterValue.get() preserves its historical None return on
+            # cancellation. Carry its marker through this background wrapper.
+            asyncio.current_task()._concert_read_cancelled = True
 
         if value is not None:
             return self._parameter.convert(value)
@@ -1334,7 +1364,9 @@ class AsyncObject(metaclass=AsyncType):
 
     async def __ainit__(self, **kwargs):
         if len(kwargs):
-            raise TypeError(f"Not all arguments were used. Check for correct spelling of keyword arguments. Remaining arguments are {kwargs.keys()}")
+            raise TypeError(
+                "Not all arguments were used. Check for correct spelling of keyword arguments. "
+                f"Remaining arguments are {kwargs.keys()}")
 
 
 class Parameterizable(AsyncObject, abc.ABC):
