@@ -120,6 +120,19 @@ class ManagedRunnable(RunnableParameterizable):
         else:
             self._devices_to_log[name] = device
 
+    def remove_device_from_log(self, name: str):
+        """Remove a device from the metadata snapshots.
+
+        :param name: Name under which the device was registered
+        :raises ValueError: if no device is registered under *name*
+        """
+        if name in self._devices_to_log:
+            del self._devices_to_log[name]
+        elif name in self._devices_to_log_optional:
+            del self._devices_to_log_optional[name]
+        else:
+            raise ValueError(f"Device {name} not found in log devices")
+
     async def _prepare_metadata_str(self) -> str:
         """Serialize runnable parameters and registered device metadata."""
         async def get_parameter_data(parameter):
