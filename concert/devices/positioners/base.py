@@ -58,6 +58,7 @@ from concert.base import (
 )
 from concert.coroutines.base import background
 from concert.devices.base import Device
+from concert.devices.motors.base import LinearMotor, RotationMotor
 from concert.quantities import q
 
 
@@ -77,6 +78,95 @@ class MovementError(PositionerError):
         super().__init__(message)
         self.errors = list(errors or [])
         self.rollback_errors = list(rollback_errors or [])
+
+
+class DofMotorContext:
+    """Async context manager for temporary DOF motor access.
+
+    On entry it obtains a temporary :class:`LinearMotor` or
+    :class:`RotationMotor` for the selected DOF via
+    :meth:`.Positioner.get_dof_motor`.  On exit the DOF reservation is
+    released (when *lock* is true) and the temporary motor is invalidated.
+    """
+
+    def __init__(self, positioner, dof, *, lock=True):
+        self.positioner = positioner
+        self.dof = dof
+        self.motor = None
+        self.lock = lock
+
+    async def __aenter__(self):
+        self.motor = await self.positioner.get_dof_motor(self.dof, lock=self.lock)
+        return self.motor
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self.lock:
+            await self.positioner.release_dof_motor(self.dof)
+        elif self.motor is not None:
+            self.motor._is_valid = False
+        return False
+
+
+class _DofMotorMixin:
+    """Mixin implementing a temporary motor view onto one positioner DOF.
+
+    The mixin relies on the concrete motor class (``LinearMotor`` or
+    ``RotationMotor``) for the standardized position quantity and unit
+    handling.  Position reads and writes are forwarded to the owning
+    positioner's DOF parameter, and state is taken from the positioner.
+    """
+
+    async def __ainit__(self, *, positioner, dof, lock=True, **kwargs):
+        await super().__ainit__(**kwargs)
+        self._is_valid = True
+        self._positioner = positioner
+        self._dof = dof
+        self._lock = lock
+
+    async def _get_state(self):
+        return await self._positioner.get_state()
+
+    async def _home(self):
+        pass
+
+    async def _stop(self):
+        stop = getattr(self._positioner, '_stop', None)
+        if stop is not None:
+            await stop()
+        else:
+            await self._positioner._emergency_stop()
+
+    def _check_valid(self):
+        if not self._is_valid:
+            raise RuntimeError(
+                f"Motor for DOF '{self._dof}' has been released and is no longer valid"
+            )
+
+    async def _get_position(self):
+        self._check_valid()
+        return await self._positioner[self._dof].get()
+
+    async def _set_position(self, position):
+        self._check_valid()
+        await self._positioner[self._dof].set(position)
+
+    def __del__(self):
+        """Best-effort release if the motor is garbage-collected while locked."""
+        try:
+            if (getattr(self, '_lock', False) and getattr(self, '_is_valid', False)
+                    and self._positioner._locked_dof == self._dof):
+                self._is_valid = False
+                self._positioner._release_dof_locks_sync(self._dof)
+        except Exception:
+            pass
+
+
+class _DofLinearMotor(_DofMotorMixin, LinearMotor):
+    """Temporary :class:`LinearMotor` view onto a positioner DOF."""
+
+
+class _DofRotationMotor(_DofMotorMixin, RotationMotor):
+    """Temporary :class:`RotationMotor` view onto a positioner DOF."""
 
 
 class DofSpec:
@@ -178,6 +268,10 @@ class Positioner(Device):
         specs = self._collect_dof_specs(dofs)
         self._dof_names = tuple(specs)
         self._dof_specs = specs
+        self._dof_locks = {name: asyncio.Lock() for name in specs}
+        self._dof_lock_guard = asyncio.Lock()
+        self._locked_dof = None
+        self._active_motor = None
 
         dynamic_params = {}
         for name, spec in specs.items():
@@ -363,6 +457,11 @@ class Positioner(Device):
         if dof not in self._dof_specs:
             raise PositionerError(f"Unknown degree of freedom: {dof}")
 
+        if self._locked_dof is not None and self._locked_dof != dof:
+            raise RuntimeError(
+                f"Cannot set {dof}: DOF '{self._locked_dof}' is currently locked"
+            )
+
         parameter = self[dof]
         if parameter.locked:
             raise LockError(f"Parameter '{dof}' is locked for writing")
@@ -469,3 +568,118 @@ class Positioner(Device):
         DOFs that are not given are left unchanged.
         """
         await self._move_to_position(deltas, relative=True)
+
+    def _release_dof_locks_sync(self, dof):
+        """Release the reservation for *dof* without requiring a running loop."""
+        for other_dof, lock in self._dof_locks.items():
+            if other_dof != dof and lock.locked():
+                lock.release()
+        self._locked_dof = None
+        self._active_motor = None
+
+    async def get_dof_motor(self, dof, *, lock=True):
+        """Get a temporary motor view for a single DOF.
+
+        The returned object is a :class:`LinearMotor` for length DOFs or a
+        :class:`RotationMotor` for angular DOFs.  Its position is forwarded to
+        the corresponding positioner DOF parameter, so reading and writing it
+        reads or moves that DOF.
+
+        With *lock* true (the default), this DOF is reserved exclusively:
+        attempts to move any other DOF raise a :class:`RuntimeError` until
+        :meth:`.release_dof_motor` or the context manager releases it.  With
+        *lock* false, the motor is independent and reserves no DOF; movement
+        still goes through the positioner's normal validation and motion
+        locking.
+
+        Args:
+            dof: Name of a configured DOF.
+            lock: Reserve this DOF exclusively.
+
+        Returns:
+            A temporary :class:`LinearMotor` or :class:`RotationMotor`.
+
+        Raises:
+            ValueError: If *dof* is not configured.
+            RuntimeError: If another DOF is already locked.
+        """
+        if dof not in self._dof_specs:
+            raise ValueError(
+                f"Invalid DOF: {dof}. Must be one of: {', '.join(self._dof_names)}"
+            )
+
+        if lock:
+            # Serialize reservation attempts so two concurrent callers cannot
+            # both observe an unlocked positioner and reserve different DOFs.
+            async with self._dof_lock_guard:
+                if self._locked_dof is not None:
+                    raise RuntimeError(
+                        f"DOF '{self._locked_dof}' is already locked. "
+                        "Release it first with release_dof_motor()"
+                    )
+                acquired = []
+                try:
+                    for other_dof in self._dof_names:
+                        if other_dof != dof:
+                            await self._dof_locks[other_dof].acquire()
+                            acquired.append(other_dof)
+                    self._locked_dof = dof
+                except BaseException:
+                    # Do not leak partially acquired reservation locks when
+                    # cancelled while waiting for another DOF lock.
+                    for other_dof in acquired:
+                        self._dof_locks[other_dof].release()
+                    raise
+
+        unit = self.get_dof_unit(dof)
+        motor_class = (
+            _DofRotationMotor
+            if unit.is_compatible_with(q.rad)
+            else _DofLinearMotor
+        )
+
+        try:
+            motor = await motor_class(positioner=self, dof=dof, lock=lock)
+        except Exception:
+            if lock:
+                self._release_dof_locks_sync(dof)
+            raise
+
+        if lock:
+            self._active_motor = motor
+        return motor
+
+    async def release_dof_motor(self, dof=None):
+        """Release a temporary DOF motor and its exclusive DOF reservation.
+
+        Args:
+            dof: Optional DOF name.  If given, it must match the currently
+                locked DOF.  If ``None``, the currently locked DOF is released.
+
+        Raises:
+            RuntimeError: If no DOF is locked or *dof* does not match.
+        """
+        if self._locked_dof is None:
+            raise RuntimeError("No DOF is currently locked")
+
+        if dof is not None and dof != self._locked_dof:
+            raise RuntimeError(
+                f"Expected to release '{self._locked_dof}', but got '{dof}'"
+            )
+
+        dof = self._locked_dof
+        if self._active_motor is not None:
+            self._active_motor._is_valid = False
+        self._release_dof_locks_sync(dof)
+
+    def dof_motor_context(self, dof, *, lock=True):
+        """Return an async context manager for temporary DOF motor access.
+
+        Example::
+
+            async with positioner.dof_motor_context('x') as motor:
+                await motor.set_position(100 * q.mm)
+
+        Locks and the temporary motor are automatically released on exit.
+        """
+        return DofMotorContext(self, dof, lock=lock)

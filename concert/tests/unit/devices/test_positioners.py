@@ -5,6 +5,10 @@ import numpy as np
 from concert.base import LockError, Quantity, SoftLimitError, UnitError
 from concert.quantities import q
 from concert.tests import TestCase, assert_almost_equal
+from concert.devices.motors.base import (
+    LinearMotor as BaseLinearMotor,
+    RotationMotor as BaseRotationMotor,
+)
 from concert.devices.motors.dummy import LinearMotor, RotationMotor
 from concert.devices.positioners.base import (
     MovementError,
@@ -182,6 +186,112 @@ class TestPositionerBase(TestCase):
     async def test_is_at_target(self):
         assert await self.positioner.get_is_at_target()
 
+    async def test_get_dof_motor(self):
+        x_motor = await self.positioner.get_dof_motor('x')
+        assert isinstance(x_motor, BaseLinearMotor)
+        assert await x_motor.get_state() == await self.positioner.get_state()
+
+        await x_motor.set_position(2 * q.mm)
+        assert_almost_equal(await self.positioner.get_x(), 2 * q.mm)
+        assert_almost_equal(await x_motor.get_position(), 2 * q.mm)
+        await self.positioner.release_dof_motor('x')
+        with self.assertRaises(RuntimeError):
+            await x_motor.set_position(3 * q.mm)
+
+        rx_motor = await self.positioner.get_dof_motor('rx')
+        assert isinstance(rx_motor, BaseRotationMotor)
+        await rx_motor.set_position(30 * q.deg)
+        assert_almost_equal(await self.positioner.get_rx(), 30 * q.deg)
+        assert_almost_equal(await rx_motor.get_position(), 30 * q.deg)
+
+        await self.positioner.release_dof_motor('rx')
+        with self.assertRaises(RuntimeError):
+            await rx_motor.get_position()
+        with self.assertRaises(RuntimeError):
+            await self.positioner.release_dof_motor('rx')
+
+    async def test_get_dof_motor_locks_other_dofs(self):
+        x_motor = await self.positioner.get_dof_motor('x')
+        with self.assertRaises(RuntimeError):
+            await self.positioner.get_dof_motor('y')
+        with self.assertRaises(RuntimeError):
+            await self.positioner.move_absolute(y=1 * q.mm)
+        with self.assertRaises(RuntimeError):
+            await self.positioner.set_y(1 * q.mm)
+
+        await x_motor.set_position(1 * q.mm)
+        assert_almost_equal(await self.positioner.get_x(), 1 * q.mm)
+
+        await self.positioner.release_dof_motor('x')
+        with self.assertRaises(RuntimeError):
+            await x_motor.set_position(2 * q.mm)
+        await self.positioner.move_absolute(y=1 * q.mm)
+        assert_almost_equal(await self.positioner.get_y(), 1 * q.mm)
+        with self.assertRaises(RuntimeError):
+            await self.positioner.release_dof_motor()
+
+    async def test_dof_motor_context(self):
+        async with self.positioner.dof_motor_context('y') as motor:
+            assert isinstance(motor, BaseLinearMotor)
+            await motor.set_position(3 * q.mm)
+            with self.assertRaises(RuntimeError):
+                await self.positioner.move_absolute(z=1 * q.mm)
+        assert_almost_equal(await self.positioner.get_y(), 3 * q.mm)
+        with self.assertRaises(RuntimeError):
+            await motor.get_position()
+        # Reservation is released after leaving the context.
+        await self.positioner.move_absolute(z=1 * q.mm)
+
+    async def test_dof_motor_without_lock(self):
+        async with self.positioner.dof_motor_context('x', lock=False) as motor_x:
+            async with self.positioner.dof_motor_context('y', lock=False) as motor_y:
+                await motor_x.set_position(1 * q.mm)
+                await motor_y.set_position(2 * q.mm)
+        assert_almost_equal(await self.positioner.get_x(), 1 * q.mm)
+        assert_almost_equal(await self.positioner.get_y(), 2 * q.mm)
+        with self.assertRaises(RuntimeError):
+            await motor_x.get_position()
+        with self.assertRaises(RuntimeError):
+            await motor_y.get_position()
+
+    async def test_get_dof_motor_invalid_dof(self):
+        with self.assertRaises(ValueError):
+            await self.positioner.get_dof_motor('foo')
+
+    async def test_get_dof_motor_custom_dofs(self):
+        positioner = await Positioner(dofs={'u': q.m, 'theta': q.rad})
+        u_motor = await positioner.get_dof_motor('u')
+        assert isinstance(u_motor, BaseLinearMotor)
+        await u_motor.set_position(2 * q.m)
+        assert_almost_equal(await positioner.get_u(), 2 * q.m)
+        await positioner.release_dof_motor('u')
+        theta_motor = await positioner.get_dof_motor('theta')
+        assert isinstance(theta_motor, BaseRotationMotor)
+        await positioner.release_dof_motor('theta')
+
+    async def test_get_dof_motor_cancellation_releases_locks(self):
+        # Block the reservation while it is waiting for the 'ry' lock so it
+        # has already acquired the preceding DOF locks.
+        await self.positioner._dof_locks['ry'].acquire()
+        try:
+            task = asyncio.create_task(self.positioner.get_dof_motor('rz'))
+            await asyncio.sleep(0)
+            assert not task.done()
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            other_locks = (
+                lock for name, lock in self.positioner._dof_locks.items()
+                if name != 'ry'
+            )
+            assert not any(lock.locked() for lock in other_locks)
+            assert self.positioner._locked_dof is None
+            await self.positioner.move_absolute(x=1 * q.mm)
+        finally:
+            self.positioner._dof_locks['ry'].release()
+
 
 class TestImagingPositioner(TestCase):
 
@@ -254,6 +364,16 @@ class TestMotorPositioner(TestCase):
         await self.positioner.set_y(4 * q.mm)
         assert_almost_equal(await self.motors['y'].get_position(), 4 * q.mm)
         assert_almost_equal(await self.positioner.get_target_y(), 4 * q.mm)
+
+    async def test_dof_motor(self):
+        async with self.positioner.dof_motor_context('y') as motor:
+            assert isinstance(motor, BaseLinearMotor)
+            await motor.set_position(2 * q.mm)
+            assert_almost_equal(await self.motors['y'].get_position(), 2 * q.mm)
+            with self.assertRaises(RuntimeError):
+                await self.positioner.move_absolute(x=1 * q.mm)
+        assert_almost_equal(await self.positioner.get_y(), 2 * q.mm)
+        await self.positioner.move_absolute(x=1 * q.mm)
 
     async def test_direction(self):
         motor = await LinearMotor()
