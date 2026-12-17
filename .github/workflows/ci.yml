@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
     scenarios:
-        runs-on: ubuntu-22.04
+        runs-on: ubuntu-26.04
         steps:
             - uses: actions/checkout@v3
             - name: Build Image
