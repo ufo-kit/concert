@@ -1,40 +1,42 @@
-"""
-Imaging positioner which enables us to move around by specyfying distances
-in the number of pixels.
-"""
-import numpy as np
-from concert.coroutines.base import background
-from concert.quantities import q
+"""Imaging positioner which can also move in units of detector pixels."""
 from concert.devices.positioners import base
+from concert.quantities import q
 
 
 class Positioner(base.Positioner):
+    """A positioner which takes into account a detector with some pixel size.
 
-    """
-    A positioner which takes into account a detector with some pixel size.
-    This way the user can specify the movement in pixels.
+    The ``x`` and ``y`` DOFs can be given in detector pixels as well as in
+    length units for both absolute and relative movements.  Pixel values are
+    converted using the detector's pixel width/height.  Pixel values for other
+    DOFs are rejected unless the value is zero.
     """
 
-    async def __ainit__(self, *, axes, detector, position=None, **kwargs):
-        await super().__ainit__(axes=axes, position=position, **kwargs)
+    async def __ainit__(self, *, detector, **kwargs):
+        await super().__ainit__(**kwargs)
         self.detector = detector
 
-    @background
-    async def move(self, position):
-        """Move by specified *position* which can be given in meters or pixels."""
-        # Is there a better way to check units?
-        if str(position.units) == 'pixel':
-            mag = position.magnitude
-            if mag[-1] != 0 and not np.isnan(mag[-1]):
-                raise base.PositionerError('Cannot set \'z\' coordinate position in pixels.')
+    @staticmethod
+    def _is_pixel(value):
+        """Return whether *value* is a quantity expressed in pixels."""
+        return hasattr(value, 'units') and value.units == q.pixel
 
-            physical_position = [0, 0, 0]
-            width = (await self.detector.get_pixel_width()).to(q.m).magnitude
-            height = (await self.detector.get_pixel_height()).to(q.m).magnitude
-            physical_position[0] = position[0].magnitude * width
-            physical_position[1] = position[1].magnitude * height
-            physical_position *= q.m
+    async def _convert_input_value(self, dof, value):
+        """Convert pixel values for x/y to physical units using the detector."""
+        if not self._is_pixel(value):
+            return value
+
+        parameter = self[dof]
+        if value.magnitude == 0:
+            return 0 * parameter.unit
+
+        if dof == 'x':
+            pixel_size = (await self.detector.get_pixel_width()).to(parameter.unit)
+        elif dof == 'y':
+            pixel_size = (await self.detector.get_pixel_height()).to(parameter.unit)
         else:
-            physical_position = position
+            raise base.PositionerError(
+                f"Cannot set '{dof}' coordinate position in pixels."
+            )
 
-        return await super(Positioner, self).move(physical_position)
+        return value.magnitude * pixel_size
