@@ -161,6 +161,11 @@ async def _main(session, directory, auto_close):
 if __name__ == "__main__":
     get_application()
     try:
-        qasync.run(main())
+        # Use Concert's qasync compatibility loop for Python 3.14 event drains.
+        from concert.gui.qt_asyncio import QEventLoop
+        if sys.version_info >= (3, 12):
+            asyncio.run(main(), loop_factory=QEventLoop)
+        else:
+            qasync.run(main())
     except asyncio.exceptions.CancelledError:
         sys.exit(0)

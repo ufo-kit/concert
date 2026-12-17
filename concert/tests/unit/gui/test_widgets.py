@@ -11,7 +11,7 @@ from concert.quantities import q
 try:
     from PyQt6.QtCore import Qt, QPoint, QTimer
     from PyQt6.QtWidgets import QCheckBox, QMessageBox, QApplication, QTabWidget, QWidget
-    from qasync import QEventLoop
+    from concert.gui.qt_asyncio import QEventLoop
     from concert.gui.editors import ScalarEditor
     from concert.gui.parameterizable import ParameterizableWidget
     from concert.gui.tools import Alignment
@@ -51,6 +51,32 @@ def loop(qapp):
         asyncio.set_event_loop(event_loop)
         yield event_loop
     asyncio.set_event_loop(None)
+
+
+def test_qasync_final_event_drain_keeps_running_loop(loop):
+    from qasync import QEventLoop as BaseQEventLoop
+
+    errors = []
+    tasks = []
+    original_run = BaseQEventLoop.run_forever
+    loop.set_exception_handler(lambda event_loop, context: errors.append(context))
+
+    async def pending_callback():
+        assert asyncio.get_running_loop() is loop
+
+    def run_and_queue(event_loop):
+        result = original_run(event_loop)
+        # Force a task step into qasync's post-run processEvents call.
+        tasks.append(event_loop.create_task(pending_callback()))
+        return result
+
+    with patch.object(BaseQEventLoop, 'run_forever', run_and_queue):
+        loop.run_until_complete(asyncio.sleep(0))
+    assert not errors
+    assert tasks[0].done()
+    assert tasks[0].result() is None
+    with pytest.raises(RuntimeError, match='no running event loop'):
+        asyncio.get_running_loop()
 
 
 def test_editor_changes_type_and_recovers(qtbot, loop):
@@ -279,7 +305,7 @@ def test_hiding_widget_preserves_submitted_write(qtbot, loop):
     widget.hide()
     assert row.controller.busy
     release.set()
-    loop.run_until_complete(widget.shutdown())
+    loop.run_until_complete(asyncio.wait_for(widget.shutdown(), 2))
     assert device.current is False
 
 

@@ -39,7 +39,7 @@ from concert.base import Parameterizable, Parameter, Quantity, Selection, State
 from concert.quantities import q
 from concert.gui import get_application
 from concert.gui.parameterizable import ParameterizableWidget
-from qasync import QEventLoop
+from concert.gui.qt_asyncio import QEventLoop
 import pyqtgraph
 
 class Device(Parameterizable):
@@ -152,7 +152,7 @@ from PyQt6.QtWidgets import QCheckBox
 from concert.base import Parameterizable, Parameter, Selection
 from concert.gui import get_application
 from concert.gui.parameterizable import ParameterizableWidget
-from qasync import QEventLoop
+from concert.gui.qt_asyncio import QEventLoop
 
 class Device(Parameterizable):
     value = Parameter()
@@ -483,7 +483,11 @@ async def main():
             flat_position=1 * q.mm, num_darks=1, num_flats=1, num_projections=2)
         # Reproduce a policy loop different from qasync's running loop.
         policy = asyncio.get_event_loop_policy()
-        previous = policy.get_event_loop()
+        try:
+            previous = policy.get_event_loop()
+        except RuntimeError:
+            # Python 3.14 no longer implicitly creates a policy loop.
+            previous = None
         other = asyncio.new_event_loop()
         policy.set_event_loop(other)
         try:

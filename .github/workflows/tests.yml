@@ -33,20 +33,13 @@ jobs:
         sudo apt-get install --no-install-recommends -y libegl1 libgl1 libopengl0
     - name: Install GUI dependencies
       run: python -m pip install '.[gui]' pytest pytest-qt
-    - name: Diagnose first GUI test on Python 3.14
-      if: matrix.python-version == '3.14'
-      run: |
-        timeout --kill-after=15s 2m python -m pytest \
-          concert/tests/unit/gui/test_widgets.py::test_editor_changes_type_and_recovers \
-          -vv -s -o faulthandler_timeout=30
     - name: Run GUI regression tests
       run: |
         timeout --kill-after=15s 10m python -m pytest \
           concert/tests/unit/gui \
           concert/tests/unit/test_gui_pyqt6.py \
           concert/tests/unit/test_gui_startup.py \
-          concert/tests/unit/test_gui_controller.py \
-          -vv -s -o faulthandler_timeout=60
+          concert/tests/unit/test_gui_controller.py
 
   build:
 
