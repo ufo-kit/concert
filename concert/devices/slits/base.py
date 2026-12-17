@@ -1,4 +1,4 @@
-"""Base classes for two-dimensional slit devices."""
+"""Base classes for one- and two-dimensional slit devices."""
 import asyncio
 from abc import ABC, abstractmethod
 
@@ -160,6 +160,173 @@ class _GapSlitAxis(_SlitAxis):
 
     async def emergency_stop(self):
         await _stop_motors(*self._motors)
+
+
+class Slit1D(Device):
+    """Base class for one-dimensional slits with a single gap, offset, and state."""
+
+    gap = Quantity(q.mm, help='Slit gap',
+                   check=check(source='standby', target='standby'))
+    offset = Quantity(q.mm, help='Slit offset',
+                      check=check(source='standby', target='standby'))
+    state = State(help='Slit state')
+
+    async def __ainit__(self, *, axis, **kwargs):
+        self._axis = axis
+        await super().__ainit__(**kwargs)
+
+    async def _get_gap(self):
+        return await self._axis.get_gap()
+
+    async def _set_gap(self, value):
+        await self._axis.set_gap(value)
+
+    async def _get_offset(self):
+        return await self._axis.get_offset()
+
+    async def _set_offset(self, value):
+        await self._axis.set_offset(value)
+
+    async def _get_state(self):
+        return await self._axis.get_state()
+
+    async def _emergency_stop(self):
+        await self._axis.emergency_stop()
+
+
+class VerticalSlits(Slit1D):
+    """Base class for vertical one-dimensional slits with `top` and `bottom` blades."""
+
+    top = Quantity(q.mm, help='Top slit position',
+                   check=check(source='standby', target='standby'))
+    bottom = Quantity(q.mm, help='Bottom slit position',
+                      check=check(source='standby', target='standby'))
+
+    async def _get_top(self):
+        return await self._axis.get_first_blade()
+
+    async def _set_top(self, value):
+        await self._axis.set_first_blade(value)
+
+    async def _get_bottom(self):
+        return await self._axis.get_second_blade()
+
+    async def _set_bottom(self, value):
+        await self._axis.set_second_blade(value)
+
+
+class HorizontalSlits(Slit1D):
+    """Base class for horizontal one-dimensional slits with `left` and `right` blades."""
+
+    left = Quantity(q.mm, help='Left slit position',
+                    check=check(source='standby', target='standby'))
+    right = Quantity(q.mm, help='Right slit position',
+                     check=check(source='standby', target='standby'))
+
+    async def _get_left(self):
+        return await self._axis.get_second_blade()
+
+    async def _set_left(self, value):
+        await self._axis.set_second_blade(value)
+
+    async def _get_right(self):
+        return await self._axis.get_first_blade()
+
+    async def _set_right(self, value):
+        await self._axis.set_first_blade(value)
+
+
+class BladeVerticalSlits(VerticalSlits):
+    """Vertical slit driven by independent top and bottom blade motors."""
+
+    async def __ainit__(self,
+                        *,
+                        motor_top: LinearMotor,
+                        motor_bottom: LinearMotor,
+                        top_center=0 * q.mm,
+                        bottom_center=0 * q.mm,
+                        top_positive_out=True,
+                        bottom_positive_out=True,
+                        **kwargs):
+        self._motor_top = motor_top
+        self._motor_bottom = motor_bottom
+        self._top_center = top_center
+        self._bottom_center = bottom_center
+        self._top_positive_out = top_positive_out
+        self._bottom_positive_out = bottom_positive_out
+        axis = _BladeSlitAxis(
+            motor_first=motor_top,
+            motor_second=motor_bottom,
+            first_center=top_center,
+            second_center=bottom_center,
+            first_positive_out=top_positive_out,
+            second_positive_out=bottom_positive_out,
+        )
+        await super().__ainit__(axis=axis, **kwargs)
+
+
+class BladeHorizontalSlits(HorizontalSlits):
+    """Horizontal slit driven by independent left and right blade motors."""
+
+    async def __ainit__(self,
+                        *,
+                        motor_left: LinearMotor,
+                        motor_right: LinearMotor,
+                        left_center=0 * q.mm,
+                        right_center=0 * q.mm,
+                        left_positive_out=True,
+                        right_positive_out=True,
+                        **kwargs):
+        self._motor_left = motor_left
+        self._motor_right = motor_right
+        self._left_center = left_center
+        self._right_center = right_center
+        self._left_positive_out = left_positive_out
+        self._right_positive_out = right_positive_out
+        axis = _BladeSlitAxis(
+            motor_first=motor_right,
+            motor_second=motor_left,
+            first_center=right_center,
+            second_center=left_center,
+            first_positive_out=right_positive_out,
+            second_positive_out=left_positive_out,
+        )
+        await super().__ainit__(axis=axis, **kwargs)
+
+
+class _GapSlits1DMixin:
+    async def __ainit__(self,
+                        *,
+                        motor_gap: LinearMotor,
+                        motor_offset: LinearMotor,
+                        gap_center=0 * q.mm,
+                        offset_center=0 * q.mm,
+                        gap_inverted=False,
+                        offset_inverted=False,
+                        **kwargs):
+        self._motor_gap = motor_gap
+        self._motor_offset = motor_offset
+        self._gap_center = gap_center
+        self._offset_center = offset_center
+        self._gap_inverted = gap_inverted
+        self._offset_inverted = offset_inverted
+        axis = _GapSlitAxis(
+            motor_gap=motor_gap,
+            motor_offset=motor_offset,
+            gap_center=gap_center,
+            offset_center=offset_center,
+            gap_inverted=gap_inverted,
+            offset_inverted=offset_inverted,
+        )
+        await super().__ainit__(axis=axis, **kwargs)
+
+
+class GapVerticalSlits(_GapSlits1DMixin, VerticalSlits):
+    """Vertical slit driven by dedicated gap and offset motors."""
+
+
+class GapHorizontalSlits(_GapSlits1DMixin, HorizontalSlits):
+    """Horizontal slit driven by dedicated gap and offset motors."""
 
 
 class Slits(Device):
