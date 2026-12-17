@@ -4,7 +4,7 @@ from abc import abstractmethod
 from concert.coroutines.base import background
 
 
-class ClosedLoop(object):
+class ClosedLoop:
     """An abstract feedback loop which acquires data, analyzes it on-line and provides feedback to
     the experiment. The data acquisition procedure is done iteratively until the result of some
     metric converges to a satisfactory value. Schematically, the class is doing the following in an
@@ -19,22 +19,18 @@ class ClosedLoop(object):
     """
     async def initialize(self):
         """Bring the experimental setup to some defined initial (reference) state."""
-        pass
 
     async def measure(self):
         """Conduct a measurement from data acquisition to analysis."""
-        pass
 
     async def control(self):
         """React on the result of a measurement."""
-        pass
 
     @abstractmethod
     async def compare(self):
         """Return True if the metric is satisfied, False otherwise. This is the decision making
         process.
         """
-        ...
 
     @background
     async def run(self, max_iterations=10):
@@ -46,12 +42,11 @@ class ClosedLoop(object):
         """
         await self.initialize()
 
-        for i in range(max_iterations):
+        for _ in range(max_iterations):
             await self.measure()
             if await self.compare():
                 return True
-            else:
-                await self.control()
+            await self.control()
 
         return False
 

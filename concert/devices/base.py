@@ -1,3 +1,5 @@
+"""Base classes and utilities for Concert devices."""
+
 import asyncio
 import logging
 from concert.base import Parameterizable
@@ -52,4 +54,3 @@ class Device(Parameterizable):
         :meth:`emergency_stop`, which schedules this implementation in the
         background.
         """
-        pass

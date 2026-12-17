@@ -1,9 +1,13 @@
+"""Common beamline acquisition and scanning processes."""
+
 import asyncio
-import time
-from itertools import product
-from functools import reduce
-import numpy as np
 import logging
+import time
+from functools import reduce
+from itertools import product
+
+import numpy as np
+
 from concert.coroutines.base import background, broadcast
 from concert.coroutines.sinks import Result
 from concert.quantities import q
@@ -173,6 +177,7 @@ async def acquire_frames_360(camera, rotation_motor, num_frames, shutter=None, f
 
     Acquire frames around a circle.
     """
+    dark = None
     flat = None
     if await camera.get_state() == 'recording':
         await camera.stop_recording()
@@ -193,7 +198,7 @@ async def acquire_frames_360(camera, rotation_motor, num_frames, shutter=None, f
                 await camera.trigger()
                 flat = (await camera.grab())[y_0:y_1]
                 await flat_motor.set_position(radio_position)
-            for i in range(num_frames):
+            for _ in range(num_frames):
                 await rotation_motor.move(2 * np.pi / num_frames * q.rad)
                 await camera.trigger()
                 frame = (await camera.grab())[y_0:y_1].astype(float)
@@ -393,5 +398,3 @@ class ProcessError(Exception):
     it tries to accomplish, e.g. cannot focus, cannot align rotation axis, etc.
 
     """
-
-    pass

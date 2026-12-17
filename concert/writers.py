@@ -1,13 +1,17 @@
 """Image writers for uniform acces by :func:`.storage.write_images`"""
-import json
 import abc
-from abc import abstractmethod
-from concert.helpers import ImageWithMetadata
+import json
 import os
+from abc import abstractmethod
+
+import tifffile
+
 from concert import config
+from concert.helpers import ImageWithMetadata
 
 
 class ImageWriter(abc.ABC):
+    """Write experiment image streams."""
     def __init__(self, filename, bytes_per_file, first_frame=0, append=False, metadata_file=True):
         if config.ALWAYS_WRITE_JSON_METADATA_FILE:
             metadata_file = True
@@ -22,6 +26,7 @@ class ImageWriter(abc.ABC):
             self._first_entry = True
 
     def write(self, image):
+        """Write one image and its metadata."""
         self._write_real(image)
         self._write_metadata(image)
         self._frame_number += 1
@@ -41,6 +46,7 @@ class ImageWriter(abc.ABC):
             self._metadata_file.write(f'"{self._frame_number}": {metadata_json}')
 
     def close(self):
+        """Close the reader or writer and release its resources."""
         self._writer.close()
         if self._metadata_file:
             self._metadata_file.write("}\n")
@@ -48,13 +54,13 @@ class ImageWriter(abc.ABC):
 
 
 class TiffWriter(ImageWriter):
+    """Write image sequences as TIFF files."""
     def __init__(self, filename, bytes_per_file, first_frame=0, append=False):
         write_metadata_file = append
         # If we use append = True, the metadata will be stored in a separate file instead of the
         # tiff metadata.
         super().__init__(filename, bytes_per_file, first_frame=first_frame, append=append,
                          metadata_file=write_metadata_file)
-        import tifffile
         # 2 ** 25 from tifffile
         self._writer = tifffile.TiffWriter(filename, append=append,
                                            bigtiff=bytes_per_file >= 2 ** 32 - 2 ** 25)

@@ -72,7 +72,7 @@ class ImagingExperiment(Experiment):
     async def _produce_images(self, num, mean=128, std=10):
         if self.camera:
             async with self.camera.recording():
-                for i in wrap_iterable(list(range(num))):
+                for _ in wrap_iterable(list(range(num))):
                     yield await self.camera.grab()
 
         else:
@@ -82,28 +82,31 @@ class ImagingExperiment(Experiment):
             def make_const_image():
                 return (np.ones(self.shape) * mean).astype(self.dtype)
 
-            if self.random == 'off':
-                image = await run_in_executor(make_const_image)
-            elif self.random == 'single':
-                image = await run_in_executor(make_random_image)
+            image = None
+            if self.random != 'multi':
+                make_image = make_const_image if self.random == 'off' else make_random_image
+                image = await run_in_executor(make_image)
 
-            for i in wrap_iterable(list(range(num))):
+            for _ in wrap_iterable(list(range(num))):
                 if self.random == 'multi':
                     image = await run_in_executor(make_random_image)
                 yield image
 
     @local
     async def take_darks(self):
+        """Produce the configured dark images."""
         async for image in self._produce_images(self.num_darks):
             yield image
 
     @local
     async def take_flats(self):
+        """Produce the configured flat-field images."""
         async for image in self._produce_images(self.num_flats):
             yield image
 
     @local
     async def take_radios(self):
+        """Produce the configured radiographic images."""
         async for image in self._produce_images(self.num_radios):
             yield image
 
@@ -167,21 +170,24 @@ class ImagingFileExperiment(Experiment):
     async def _produce_images(self, pattern, num):
         await self.camera.set_pattern(pattern)
         async with self.camera.recording():
-            for i in wrap_iterable(list(range(num))):
+            for _ in wrap_iterable(list(range(num))):
                 yield await self.camera.grab()
 
     @local
     async def take_darks(self):
+        """Produce the configured dark images."""
         async for image in self._produce_images(self.darks_pattern, self.num_darks):
             yield image
 
     @local
     async def take_flats(self):
+        """Produce the configured flat-field images."""
         async for image in self._produce_images(self.flats_pattern, self.num_flats):
             yield image
 
     @local
     async def take_radios(self):
+        """Produce the configured radiographic images."""
         async for image in self._produce_images(self.radios_pattern, self.num_radios):
             yield image
 
@@ -252,12 +258,15 @@ class RemoteFileImagingExperiment(Experiment):
 
     @remote
     def take_darks(self):
+        """Produce the configured dark images."""
         return self._produce_images(self.darks_pattern, self.num_darks)
 
     @remote
     def take_flats(self):
+        """Produce the configured flat-field images."""
         return self._produce_images(self.flats_pattern, self.num_flats)
 
     @remote
     def take_radios(self):
+        """Produce the configured radiographic images."""
         return self._produce_images(self.radios_pattern, self.num_radios)

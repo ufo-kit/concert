@@ -1,3 +1,5 @@
+"""Base classes for directing experiment execution."""
+
 import asyncio
 import logging
 from abc import abstractmethod
@@ -19,7 +21,7 @@ class Director(ManagedRunnable):
     current_iteration = Parameter()
     current_iteration_name = Parameter()
 
-    async def __ainit__(self, experiment, walker=None, separate_runs=True,
+    async def __ainit__(self, *, experiment, walker=None, separate_runs=True,
                         name_fmt='director_run_{:>04}', **kwargs):
         """
         :param experiment: Experiment that is run. If the experiment features a
@@ -50,8 +52,7 @@ class Director(ManagedRunnable):
         state = await super()._get_state()
         if state == 'running' and not self._run_event.is_set():
             return 'paused'
-        else:
-            return state
+        return state
 
     @abstractmethod
     async def _prepare_run(self, iteration: int):
@@ -63,7 +64,6 @@ class Director(ManagedRunnable):
         :param iteration:
         :type iteration: int
         """
-        ...
 
     @abstractmethod
     async def has_next_iteration(self, iteration: int) -> bool:
@@ -74,7 +74,6 @@ class Director(ManagedRunnable):
         the current experiment signals that the next iteration may be prepared,
         so it may use results produced at runtime.
         """
-        ...
 
     async def _get_current_iteration_name(self) -> str:
         return await self.get_iteration_name(await self.get_current_iteration())
@@ -118,8 +117,7 @@ class Director(ManagedRunnable):
                     await exp_run
                 except Exception as e:
                     itr_name = await self.get_iteration_name(await self.get_iteration())
-                    self.log.error(
-                        f"Director iteration {itr_name} failed.")
+                    self.log.error("Director iteration %s failed.", itr_name)
                     self.log.error(e)
                     raise e
                 finally:
@@ -146,7 +144,7 @@ class Director(ManagedRunnable):
             LOG.warning('Experiment director cancelled')
         except Exception as e:
             # Something bad happened, and we can't know what, so set the state to error
-            LOG.warning(f"Error `{e}' while running experiment director")
+            LOG.warning("Error `%s' while running experiment director", e)
             raise StateError('error', msg=str(e))
         except KeyboardInterrupt:
             LOG.warning('Experiment director cancelled by keyboard interrupt')
@@ -181,7 +179,6 @@ class FixedIterationDirector(Director):
     @abstractmethod
     async def _get_number_of_iterations(self) -> int:
         """Return the total number of experiment iterations."""
-        ...
 
     async def has_next_iteration(self, iteration: int) -> bool:
         return iteration < await self.get_number_of_iterations()

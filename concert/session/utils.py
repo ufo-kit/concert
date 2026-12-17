@@ -1,3 +1,5 @@
+"""Utilities and commands for managing Concert sessions."""
+
 import asyncio
 import logging
 from logging.handlers import TimedRotatingFileHandler
@@ -7,6 +9,7 @@ import abc
 from abc import abstractmethod
 import inspect
 import json
+import shlex
 import subprocess
 import atexit
 import contextlib
@@ -15,8 +18,17 @@ import shutil
 import stat
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
+
+import IPython
 import prettytable
+import traitlets.config
+from IPython.core.async_helpers import get_asyncio_loop
+from IPython.terminal.prompts import Prompts, Token
+
 import concert
 
 if os.name == 'nt':
@@ -28,6 +40,7 @@ from concert.coroutines.base import background, get_event_loop, run_in_loop
 from concert._aimport import eval_source, register
 import concert.session.management as cs
 from concert.devices.base import Device
+from concert.networking.base import ZmqBroadcaster, is_zmq_endpoint_local
 from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
@@ -284,10 +297,10 @@ class SubCommand(abc.ABC):
     @abstractmethod
     def run(self, *args, **kwargs):
         """Run the command"""
-        ...
 
 
 def setup_logging(name, to_stream=False, filename=None, loglevel=None):
+    """Configure session logging and return its handler."""
     logformat = '[%(asctime)s] %(levelname)s: %(name)s: {}: %(message)s'
     formatter = logging.Formatter(logformat.format(name))
     logger = logging.getLogger()
@@ -396,8 +409,6 @@ def dstate():
 
 def ddoc():
     """Render device documentation."""
-    from concert.devices.base import Device
-
     n_columns = int(subprocess.check_output(['stty', 'size']).split()[1]) - 8
     field_names = ["Name", "Description", "Parameters"]
     widths = [int(math.floor(f * n_columns)) for f in (0.1, 0.2, 0.7)]
@@ -518,6 +529,7 @@ except Exception as e:
 
 
 def delete_lock_file(lockfile):
+    """Remove a session lock file if it exists."""
     if os.path.exists(lockfile):
         os.remove(lockfile)
         LOG.debug("Removed lock file %s", lockfile)
@@ -525,11 +537,10 @@ def delete_lock_file(lockfile):
 
 def get_prompt_config(path):
     """Customize the prompt for session in *path*."""
-    from IPython.terminal.prompts import Prompts, Token
-
     session_name = os.path.splitext(os.path.basename(path))[0]
 
     class MyPrompt(Prompts):
+        """Render the prompt for the active session."""
         def in_prompt_tokens(self, cli=None):
             return [(Token, session_name), (Token.Prompt, ' > ')]
 
@@ -549,7 +560,7 @@ class InitCommand(SubCommand):
                 '--imports': {'help': "Pre-import processes",
                               'metavar': 'modules',
                               'default': ''}}
-        super(InitCommand, self).__init__('init', opts)
+        super().__init__('init', opts)
 
     def run(self, session=None, imports="", force=False):
         if cs.exists(session) and not force:
@@ -565,11 +576,11 @@ class EditCommand(SubCommand):
 
     def __init__(self):
         opts = {'session': {'type': str}}
-        super(EditCommand, self).__init__('edit', opts)
+        super().__init__('edit', opts)
 
     def run(self, session=None):
         if not cs.exists(session):
-            print("Session not found, creating {}.".format(session))
+            print(f"Session not found, creating {session}.")
             InitCommand().run(session)
 
         env = os.environ
@@ -585,7 +596,7 @@ class LogCommand(SubCommand):
                             'nargs': '?'},
                 '--follow': {'action': 'store_true',
                              'help': 'Show current log'}}
-        super(LogCommand, self).__init__('log', opts)
+        super().__init__('log', opts)
 
     def run(self, session=None, follow=False):
         logfile = cs.logfile_path()
@@ -601,14 +612,14 @@ class LogCommand(SubCommand):
             cs.exit_if_not_exists(session)
 
             if follow:
-                cmd = 'tail -F {} | grep --line-buffered "{}:"'.format(logfile, session)
+                cmd = f'tail -F {logfile} | grep --line-buffered "{session}:"'
             else:
-                cmd = 'grep "{0}:" {1} | less'.format(session, logfile)
+                cmd = f'grep "{session}:" {logfile} | less'
         else:
             if follow:
-                cmd = 'tail -F {}'.format(logfile)
+                cmd = f'tail -F {logfile}'
             else:
-                cmd = 'less {}'.format(logfile)
+                cmd = f'less {logfile}'
 
         try:
             subprocess.call(cmd, shell=True)
@@ -627,7 +638,7 @@ class ShowCommand(SubCommand):
                             'nargs': '?',
                             'default': None,
                             'help': "Show details"}}
-        super(ShowCommand, self).__init__('show', opts)
+        super().__init__('show', opts)
 
     def run(self, session=None):
         if session:
@@ -635,15 +646,14 @@ class ShowCommand(SubCommand):
                 docstring = cs.get_docstring(session)
                 print(docstring)
             except IOError:
-                print("Cannot find {0}".format(session))
+                print(f"Cannot find {session}")
             except ImportError as exception:
-                print("Cannot import {0}: {1}".format(session, exception))
+                print(f"Cannot import {session}: {exception}")
         else:
-            sessions = cs.get_existing()
             print("Available sessions:")
 
-            for session in sessions:
-                print("  %s" % session)
+            for existing_session in cs.get_existing():
+                print(f"  {existing_session}")
 
 
 class MoveCommand(SubCommand):
@@ -654,17 +664,17 @@ class MoveCommand(SubCommand):
                            'help': "Name of the source session"},
                 'target': {'type': str,
                            'help': "Name of the target session"}}
-        super(MoveCommand, self).__init__('mv', opts)
+        super().__init__('mv', opts)
 
     def run(self, source, target):
         if not cs.exists(source):
-            sys.exit("`{}' does not exist".format(source))
+            sys.exit(f"`{source}' does not exist")
 
         if cs.exists(target):
-            sys.exit("`{}' already exists".format(target))
+            sys.exit(f"`{target}' already exists")
 
         cs.move(source, target)
-        print("Renamed {} -> {}".format(source, target))
+        print(f"Renamed {source} -> {target}")
 
 
 class CopyCommand(SubCommand):
@@ -675,17 +685,17 @@ class CopyCommand(SubCommand):
                            'help': "Name of the source session"},
                 'target': {'type': str,
                            'help': "Name of the target session"}}
-        super(CopyCommand, self).__init__('cp', opts)
+        super().__init__('cp', opts)
 
     def run(self, source, target):
         if not cs.exists(source):
-            sys.exit("`{}' does not exist".format(source))
+            sys.exit(f"`{source}' does not exist")
 
         if cs.exists(target):
-            sys.exit("`{}' already exists".format(target))
+            sys.exit(f"`{target}' already exists")
 
         cs.copy(source, target)
-        print("Copied {} -> {}".format(source, target))
+        print(f"Copied {source} -> {target}")
 
 
 class RemoveCommand(SubCommand):
@@ -695,11 +705,12 @@ class RemoveCommand(SubCommand):
         opts = {'sessions': {'type': str,
                              'nargs': '+',
                              'metavar': 'session'}}
-        super(RemoveCommand, self).__init__('rm', opts)
+        super().__init__('rm', opts)
 
-    def run(self, sessions=[]):
+    def run(self, sessions=None):
+        sessions = sessions or []
         for session in sessions:
-            print("Removing {0}...".format(session))
+            print(f"Removing {session}...")
             cs.remove(session)
 
 
@@ -716,7 +727,7 @@ class ImportCommand(SubCommand):
                 '--repo': {'action': 'store_true',
                            'help':
                                "Checkout Git repository and import all files"}}
-        super(ImportCommand, self).__init__('import', opts)
+        super().__init__('import', opts)
 
     def run(self, url, force=False, repo=False):
         for u in url:
@@ -727,41 +738,37 @@ class ImportCommand(SubCommand):
 
     def _import_repo(self, url, force):
         path = tempfile.mkdtemp()
-        cmd = 'git clone --quiet {0} {1}'.format(url, path)
+        cmd = f'git clone --quiet {url} {path}'
         proc = subprocess.Popen(cmd.split(), stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
-        out, err = proc.communicate()
+        proc.communicate()
 
         if proc.returncode != 0:
-            sys.exit("Could not clone {0}.".format(url))
+            sys.exit(f"Could not clone {url}.")
 
         for filename in (x for x in os.listdir(path) if x.endswith('.py')):
             session_name = os.path.basename(filename[:-3])
 
             if cs.exists(session_name) and not force:
-                print("`{0}' already exists (use --force to install"
-                      " anyway)".format(session_name))
+                print(f"`{session_name}' already exists (use --force to install"
+                      " anyway)")
             else:
-                print("Add session {0} ...".format(filename[:-3]))
+                print(f"Add session {filename[:-3]} ...")
                 shutil.copy(os.path.join(path, filename),
                             cs.path())
 
         shutil.rmtree(path)
 
     def _import_file(self, url, force):
-        import urllib.request
-        import urllib.error
-        import urllib.parse
-
         if not url.endswith('.py'):
-            sys.exit("`{0}' is not a Python module".format(url))
+            sys.exit(f"`{url}' is not a Python module")
 
         session_name = os.path.basename(url[:-3])
 
         if cs.exists(session_name) and not force:
-            sys.exit("`{0}' already exists".format(session_name))
+            sys.exit(f"`{session_name}' already exists")
 
-        print("Add session {0} ...".format(session_name))
+        print(f"Add session {session_name} ...")
         local_url = self._get_url(url)
 
         with contextlib.closing(urllib.request.urlopen(local_url)) as data:
@@ -769,15 +776,13 @@ class ImportCommand(SubCommand):
                 output.write(data.read())
 
     def _get_url(self, path_or_url):
-        import urllib.parse
-
         result = urllib.parse.urlsplit(path_or_url)
 
         if result.scheme:
             return path_or_url
 
         if not os.path.exists(path_or_url):
-            sys.exit("Cannot find module `{0}'.".format(path_or_url))
+            sys.exit(f"Cannot find module `{path_or_url}'.")
 
         result = ('file', '', os.path.abspath(path_or_url), '', '')
         return urllib.parse.urlunsplit(result)
@@ -789,7 +794,7 @@ class ExportCommand(SubCommand):
     def __init__(self):
         opts = {'name': {'type': str,
                          'help': "Name of the archive"}}
-        super(ExportCommand, self).__init__('export', opts)
+        super().__init__('export', opts)
 
     def run(self, name):
         name = name if name.endswith('.zip') else name + '.zip'
@@ -812,21 +817,15 @@ class StartCommand(SubCommand):
                                            'error', 'critical'],
                                'default': 'info'},
                 '--non-interactive': {'action': 'store_true'}}
-        super(StartCommand, self).__init__('start', opts)
+        super().__init__('start', opts)
 
     def run(self, session=None, filename=None,
             non_interactive=False,
             logto='file', logfile=None, loglevel=None):
-        import IPython
-
-        if IPython.version_info >= (8, 0):
-            # Ipython creates a new event loop in get_asyncio_loop function, but only sets it in
-            # the prompt_for_code of the
-            # IPython.terminal.interactiveshell.TerminalInteractiveShell, so when we use
-            # enabel_gui programatically, that loop setting will never be triggered. Thus, we do
-            # it ourselves before anything else with any concert part happens.
-            from IPython.core.async_helpers import get_asyncio_loop
-            asyncio.set_event_loop(get_asyncio_loop())
+        # IPython creates a new event loop in get_asyncio_loop(), but only sets it in
+        # TerminalInteractiveShell.prompt_for_code(). Because we enable the GUI programmatically,
+        # that loop setup is never triggered, so do it before any Concert code runs.
+        asyncio.set_event_loop(get_asyncio_loop())
 
         # From now on, we can import code with `await' outside of `async def' functions
         # It is crucial to call this here, after setting the asyncio's loop to the one from IPython,
@@ -893,10 +892,8 @@ class StartCommand(SubCommand):
             self.run_shell(path=path, session=session, lockfiles=lockfiles)
 
     def run_shell(self, path=None, session=None, lockfiles=None):
-        import IPython
-        import traitlets.config
-
-        print("Welcome to Concert {0}".format(concert.__version__))
+        """Run shell."""
+        print(f"Welcome to Concert {concert.__version__}")
 
         ip_config = traitlets.config.Config()
         if session is not None:
@@ -934,12 +931,9 @@ class DocsCommand(SubCommand):
 
     def __init__(self):
         opts = {'session': {'type': str, 'metavar': 'session'}}
-        super(DocsCommand, self).__init__('docs', opts)
+        super().__init__('docs', opts)
 
     def run(self, session):
-        import subprocess
-        import shlex
-
         try:
             subprocess.check_output(['pandoc', '-v'])
         except OSError:
@@ -950,9 +944,9 @@ class DocsCommand(SubCommand):
         docstring = cs.get_docstring(session)
 
         if not docstring:
-            print("No docstring in `{}' found".format(session))
+            print(f"No docstring in `{session}' found")
 
-        cmd_line = shlex.split('pandoc -f markdown -t latex -o {}.pdf'.format(session))
+        cmd_line = shlex.split(f'pandoc -f markdown -t latex -o {session}.pdf')
         pandoc = subprocess.Popen(cmd_line, stdin=subprocess.PIPE)
         pandoc.communicate(docstring.encode('utf-8'))
 
@@ -1002,8 +996,6 @@ class BroadcastCommand(SubCommand):
 
     def run(self, source=None, destinations=None, config=None, start_consumers=False,
             logfile=None, loglevel=None):
-        from concert.networking.base import ZmqBroadcaster
-
         setup_logging('broadcast', to_stream=True, filename=logfile, loglevel=loglevel)
 
         endpoints = []
@@ -1012,7 +1004,6 @@ class BroadcastCommand(SubCommand):
         if config:
             import yaml
             from concert.ext.cmd.tango import SERVER_NAMES
-            from concert.networking.base import is_zmq_endpoint_local
 
             with open(config) as f:
                 cfg = yaml.load(f, yaml.SafeLoader)
@@ -1073,7 +1064,7 @@ class BroadcastCommand(SubCommand):
         async def amain():
             try:
                 await server.serve()
-            except BaseException as e:
+            except BaseException:
                 await server.shutdown()
                 raise
 

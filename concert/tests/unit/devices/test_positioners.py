@@ -13,7 +13,7 @@ ROT_ORIGIN = (0.0, 0.0, 0.0) * q.rad
 class TestAxis(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestAxis, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await LinearMotor()
         await self.motor.set_position(0 * q.mm)
 
@@ -33,7 +33,7 @@ class TestAxis(TestCase):
 class TestPositioners(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestPositioners, self).asyncSetUp()
+        await super().asyncSetUp()
         self.positioner = await Positioner()
         await self.positioner.set_position(ORIGIN)
         await self.positioner.set_orientation(ROT_ORIGIN)
@@ -122,7 +122,7 @@ class TestPositioners(TestCase):
 class TestImagingPositioner(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestImagingPositioner, self).asyncSetUp()
+        await super().asyncSetUp()
         self.positioner = await ImagingPositioner()
         await self.positioner.set_position(ORIGIN)
         await self.positioner.set_orientation(ROT_ORIGIN)

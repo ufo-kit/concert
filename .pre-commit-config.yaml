@@ -1,0 +1,11 @@
+repos:
+  - repo: local
+    hooks:
+      - id: concert-pylint-rules
+        name: Concert-specific Pylint rules
+        entry: >-
+          python -m pylint --rcfile=.pylintrc --disable=all
+          --enable=ainit-positional-arguments,ainit-must-be-async,ainit-super-positional-arguments,ainit-missing-super-call,parameter-accessor-must-be-async,parameter-accessor-signature,parameter-accessor-without-parameter
+        language: system
+        types: [python]
+        files: ^concert/(?!tests/).*\.py$

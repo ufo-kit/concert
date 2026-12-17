@@ -1,3 +1,5 @@
+"""Command for starting Concert sessions in Spyder."""
+
 import sys
 import concert.session.management as cs
 from concert.session.utils import SubCommand
@@ -8,7 +10,7 @@ class SpyderCommand(SubCommand):
     """Start session using Spyder."""
     def __init__(self):
         opts = {'session': {'type': str}}
-        super(SpyderCommand, self).__init__('spyder', opts)
+        super().__init__('spyder', opts)
 
     def run(self, session):
         from spyderlib import spyder

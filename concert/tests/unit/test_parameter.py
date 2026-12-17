@@ -224,7 +224,7 @@ class AccessorCheckDevice(Parameterizable):
 class TestDescriptor(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDescriptor, self).asyncSetUp()
+        await super().asyncSetUp()
         self.foo1 = await FooDevice(default=42 * q.m)
         self.foo2 = await FooDevice(default=23 * q.m)
 
@@ -250,7 +250,7 @@ class TestDescriptor(TestCase):
 class TestParameterizable(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestParameterizable, self).asyncSetUp()
+        await super().asyncSetUp()
         self.device = await FooDevice(default=0 * q.mm)
 
     async def test_param(self):

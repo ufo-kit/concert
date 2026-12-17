@@ -1,7 +1,8 @@
 """Progress bar allows you to see the progress of long-term operations."""
 
-import concert.config as cfg
 import inspect
+
+import concert.config as cfg
 
 
 try:

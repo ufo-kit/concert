@@ -1,3 +1,5 @@
+"""Local implementations of experiment add-ons."""
+
 import os
 import numpy as np
 from concert.coroutines.base import async_generate, background
@@ -10,6 +12,7 @@ from concert.quantities import q
 
 
 class Benchmarker(base.Benchmarker):
+    """Benchmark experiment data streams."""
     async def __ainit__(self, *, experiment, acquisitions=None, **kwargs):
         await super().__ainit__(experiment=experiment, acquisitions=acquisitions, **kwargs)
         self._durations = {}
@@ -31,6 +34,8 @@ class Benchmarker(base.Benchmarker):
 
 
 class ImageWriter(base.ImageWriter):
+    """Write experiment image streams."""
+
     @local
     async def write_sequence(self, name, producer=None):
         """Wrap the walker and write data to subdirectory *name*."""
@@ -38,6 +43,7 @@ class ImageWriter(base.ImageWriter):
 
 
 class Consumer(base.Consumer):
+    """Consume experiment data streams."""
     async def __ainit__(self, *, consumer, experiment, acquisitions=None, **kwargs):
         await super().__ainit__(consumer=consumer, experiment=experiment, acquisitions=acquisitions, **kwargs)
 
@@ -47,12 +53,15 @@ class Consumer(base.Consumer):
 
 
 class LiveView(base.LiveView):
+    """Display experiment data as it is acquired."""
+
     @local
     async def consume(self, producer):
         await self._viewer(producer)
 
 
 class Accumulator(base.Accumulator):
+    """Accumulate acquired data in memory."""
     async def __ainit__(self, *, experiment, acquisitions=None, shapes=None, dtype=None, **kwargs):
         await super().__ainit__(experiment=experiment, acquisitions=acquisitions, shapes=shapes, dtype=dtype,
                                 **kwargs)
@@ -71,10 +80,12 @@ class Accumulator(base.Accumulator):
         return self._accumulators[acquisition_name].items
 
     async def teardown(self):
+        """Clear resources created by the add-on."""
         self._accumulators = {}
 
 
 class OnlineReconstruction(base.OnlineReconstruction):
+    """Reconstruct acquired projections online."""
     async def __ainit__(self, *, experiment, acquisitions=None, do_normalization=True, average_normalization=True,
                         slice_directory='online-slices', viewer=None, **kwargs):
         from concert.ext.ufo import LocalGeneralBackprojectArgs
@@ -165,6 +176,7 @@ class OnlineReconstruction(base.OnlineReconstruction):
 
 
 class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProcessing):
+    """Process phase-grating stepping data locally using Fourier analysis."""
     async def __ainit__(self, *, experiment, output_directory="contrasts", **kwargs):
         if not isinstance(experiment, LocalGratingInterferometryStepping):
             raise Exception("This addon can only be used with "
@@ -206,6 +218,7 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
 
     @local
     async def process_stepping(self, producer):
+        """Process stepping."""
         if await self._experiment.get_acquisition("reference_stepping").get_state() == "running":
             current_stepping = "reference"
             self._reference_stepping = []
@@ -336,6 +349,7 @@ class PhaseGratingSteppingFourierProcessing(base.PhaseGratingSteppingFourierProc
 
 class PCOTimestampCheck(base.Addon):
 
+    """Validate PCO timestamps produced by an experiment."""
     async def __ainit__(self, *, experiment, acquisitions=None, **kwargs):
         self._timestamp_checks = {}
         self._experiment = experiment
@@ -380,4 +394,4 @@ class PCOTimestampCheck(base.Addon):
 
 
 class PCOTimestampCheckError(Exception):
-    pass
+    """Raised when PCO timestamp validation fails."""

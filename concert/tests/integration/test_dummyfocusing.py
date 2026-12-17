@@ -11,7 +11,7 @@ from concert.optimization import optimize_parameter
 class TestDummyFocusingWithSoftLimits(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDummyFocusingWithSoftLimits, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await LinearMotor(position=50 * q.mm)
         await self.motor['position'].set_lower(25 * q.mm)
         await self.motor['position'].set_upper(75 * q.mm)
@@ -40,7 +40,7 @@ class TestDummyFocusingWithSoftLimits(TestCase):
 class TestDummyFocusing(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDummyFocusing, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await LinearMotor(upper_hard_limit=2000 * q.mm, lower_hard_limit=-2000 * q.mm)
         await self.motor.set_position(0 * q.mm)
         self.feedback = DummyGradientMeasure(self.motor['position'],

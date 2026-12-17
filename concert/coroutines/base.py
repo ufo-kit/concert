@@ -1,10 +1,14 @@
+"""Core asynchronous coroutine utilities."""
+
 import asyncio
-import concert.config
 import functools
 import inspect
-import queue
 import logging
+import queue
 import time
+
+import concert.config
+
 from concert.config import AIODEBUG
 from concert.helpers import PrioItem
 from concert.quantities import q
@@ -14,6 +18,7 @@ LOG = logging.getLogger(__name__)
 
 
 async def async_generate(iterable):
+    """Yield values from a synchronous iterable asynchronously."""
     for item in iterable:
         yield item
 
@@ -170,7 +175,7 @@ def broadcast(producer, *consumers):
             if not next_val.cancelled():
                 next_val.set_result(stop)
         except Exception as e:
-            LOG.warning(f"Exception `{e}' in broadcast")
+            LOG.warning("Exception `%s' in broadcast", e)
             # Make sure the duplicates stop even if there is an exception
             if not next_val.cancelled():
                 next_val.set_result(stop)
@@ -226,12 +231,12 @@ async def feed_queue(producer, func, *args):
             pqueue.put(PrioItem(priority=prio, data=item))
             prio += 1
     except (asyncio.CancelledError, KeyboardInterrupt) as e:
-        LOG.log(concert.config.AIODEBUG, f'feed_queue cancelled by exception {type(e)}')
+        LOG.log(concert.config.AIODEBUG, 'feed_queue cancelled by exception %s', type(e))
         # Highest priority, effectively cancel processing of everything in the queue
         prio = 0
         raise
     finally:
-        LOG.log(concert.config.AIODEBUG, f'feed_queue finished with priority {prio}')
+        LOG.log(concert.config.AIODEBUG, 'feed_queue finished with priority %s', prio)
         pqueue.put(PrioItem(priority=prio, data=None))
         await future
 
@@ -242,8 +247,8 @@ async def wait_until(condition, sleep_time=1e-1 * q.s, timeout=None):
     return True within the time specified by it a :class:`.WaitingError` is raised.
     """
     sleep_time = sleep_time.to(q.s).magnitude
+    start = time.time()
     if timeout:
-        start = time.time()
         timeout = timeout.to(q.s).magnitude
 
     while not await condition():
@@ -255,5 +260,3 @@ async def wait_until(condition, sleep_time=1e-1 * q.s, timeout=None):
 class WaitError(Exception):
 
     """Raised on busy waiting timeouts"""
-
-    pass

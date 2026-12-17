@@ -7,8 +7,9 @@ Ronacher and licensed under BSD license.
 import sys
 
 
-class ExtensionImporter(object):
+class ExtensionImporter:
 
+    """Import optional Concert extensions by their public names."""
     def __init__(self, wrapper_module):
         self.wrapper_module = wrapper_module
         self.prefix = wrapper_module + '.'
@@ -23,17 +24,20 @@ class ExtensionImporter(object):
         return not self.__eq__(other)
 
     def install(self):
+        """Install the extension importer into the import path."""
         sys.meta_path[:] = [x for x in sys.meta_path if self != x] + [self]
 
     def find_module(self, fullname, path=None):
+        """Find module."""
         if fullname.startswith(self.prefix):
             return self
 
     def load_module(self, fullname):
+        """Load module."""
         if fullname in sys.modules:
             return sys.modules[fullname]
         modname = fullname.split('.', self.prefix_cutoff)[self.prefix_cutoff]
-        realname = 'concert_{}'.format(modname)
+        realname = f'concert_{modname}'
         __import__(realname)
         module = sys.modules[fullname] = sys.modules[realname]
 
@@ -41,4 +45,3 @@ class ExtensionImporter(object):
             setattr(sys.modules[self.wrapper_module], modname, module)
 
         return module
-        raise ImportError('No module named %s' % fullname)

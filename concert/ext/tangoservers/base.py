@@ -1,16 +1,19 @@
 """Base Tango server for processing zmq data streams."""
 import asyncio
+
 import tango
-from concert.coroutines.base import start
-from concert.networking.base import ZmqReceiver
 from tango import InfoIt, DebugIt
 from tango.server import Device, attribute, DeviceMeta
 from tango.server import AttrWriteType, command
 
+from concert.coroutines.base import start
+from concert.networking.base import ZmqReceiver
+
 
 class TangoRemoteProcessing(Device, metaclass=DeviceMeta):
-    green_mode = tango.GreenMode.Asyncio
     """Base Tango device for processing zmq streams."""
+
+    green_mode = tango.GreenMode.Asyncio
 
     endpoint = attribute(
         label="Endpoint",

@@ -8,13 +8,13 @@ import functools
 import inspect
 import logging
 import time
+from functools import partial
 
+from concert.base import RunnableParameterizable
 from concert.coroutines.base import background, broadcast, start
 from concert.coroutines.sinks import count
 from concert.progressbar import wrap_iterable
-from concert.base import RunnableParameterizable
 from concert.runnable import ManagedRunnable
-from functools import partial
 
 
 LOG = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ class Consumer:
 
     @property
     def corofunc(self):
+        """Return the wrapped coroutine function."""
         return self._corofunc
 
     async def __call__(self, producer):
@@ -97,13 +98,14 @@ class Acquisition(RunnableParameterizable):
     @background
     async def _run(self):
         """Run the acquisition, i.e. acquire the data and connect the producer and consumers."""
-        LOG.debug(f"Running acquisition '{self.name}'")
+        LOG.debug("Running acquisition '%s'", self.name)
         if self.acquire:
             await self.acquire()
 
         await self._connect()
 
     def contains(self, consumer):
+        """Return whether the consumer is connected to an acquisition."""
         return consumer in self._consumers
 
     def add_consumer(self, consumer):
@@ -210,7 +212,7 @@ class Acquisition(RunnableParameterizable):
                     await consumer.addon.disconnect_endpoint()
 
     def __repr__(self):
-        return "Acquisition({})".format(self.name)
+        return f"Acquisition({self.name})"
 
 
 class Experiment(ManagedRunnable):
@@ -328,7 +330,7 @@ class Experiment(ManagedRunnable):
         for acq in self._acquisitions:
             if acq.name == name:
                 return acq
-        raise ExperimentError("Acquisition with name `{}' not found".format(name))
+        raise ExperimentError(f"Acquisition with name `{name}' not found")
 
     async def get_running_acquisition(self):
         """
@@ -357,17 +359,14 @@ class Experiment(ManagedRunnable):
 
 class AcquisitionError(Exception):
     """Acquisition-related exceptions."""
-    pass
 
 
 class ConsumerError(Exception):
     """Consumer-related exceptions."""
-    pass
 
 
 class ExperimentError(Exception):
     """Experiment-related exceptions."""
-    pass
 
 
 def remote(corofunc):
@@ -386,8 +385,6 @@ def local(corofunc):
     it must yield values itself, it cannot just return a generator, otherwise it would not be
     recognized by inspect.isasyncgenfunction.
     """
-    import inspect
-
     @functools.wraps(corofunc)
     async def wrapped_asyncgen(*args, **kwargs):
         if inspect.isasyncgenfunction(corofunc):
@@ -404,5 +401,4 @@ def local(corofunc):
 
     if inspect.isasyncgenfunction(corofunc):
         return wrapped_asyncgen
-    else:
-        return wrapped
+    return wrapped

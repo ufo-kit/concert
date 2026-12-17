@@ -10,7 +10,7 @@ from concert.quantities import q
 LOG = logging.getLogger(__name__)
 
 
-class DummyGradientMeasure(object):
+class DummyGradientMeasure:
 
     """Gradient measure that returns a quadratic fall-off of *parameter* from
     *max_position*."""
@@ -29,7 +29,7 @@ class DummyGradientMeasure(object):
         return -result if self.negative else result
 
 
-class Area(object):
+class Area:
 
     r"""
     Area measures how much of the whole image is covered by an object.
@@ -79,7 +79,7 @@ class SimpleArea(Area):
     """
 
     def __init__(self, flat_1, flat_2):
-        super(SimpleArea, self).__init__(self.object_pixels)
+        super().__init__(self.object_pixels)
         self._flat_1 = flat_1
         self._flat_2 = flat_2
         self.flat_avg = None
@@ -178,9 +178,9 @@ def rotation_axis(tips):
         raise ValueError("Sample off-centering too small, enlarge rotation radius.")
 
     a_matrix = np.empty((len(x_ind), 6), dtype=float)
-    for i in range(len(x_ind)):
-        a_matrix[i] = np.array([x_ind[i] ** 2, x_ind[i] * y_ind[i],
-                                y_ind[i] ** 2, x_ind[i], y_ind[i], 1])
+    for i, (x_value, y_value) in enumerate(zip(x_ind, y_ind)):
+        a_matrix[i] = np.array([x_value ** 2, x_value * y_value,
+                                y_value ** 2, x_value, y_value, 1])
 
     v_mat = np.linalg.svd(a_matrix)[2]
     params = v_mat.T[:, -1]

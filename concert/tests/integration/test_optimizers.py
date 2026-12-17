@@ -8,7 +8,7 @@ from concert.devices.motors.dummy import LinearMotor
 class TestOptimizers(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestOptimizers, self).asyncSetUp()
+        await super().asyncSetUp()
         self.algorithms = [optimization.halver, optimization.scipy_minimize]
         self.center = 1.0 * q.mm
         self.motor = await LinearMotor(position=0 * q.mm)

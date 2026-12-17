@@ -1,3 +1,5 @@
+"""Commands provided by optional Concert extensions."""
+
 from . import spyder, tango
 
 plugins = []

@@ -37,4 +37,4 @@ class Positioner(base.Positioner):
         else:
             physical_position = position
 
-        return await super(Positioner, self).move(physical_position)
+        return await super().move(physical_position)

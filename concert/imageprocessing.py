@@ -4,9 +4,13 @@ backprojection, flat field correction and other operations on images.
 """
 
 import asyncio
-import numpy as np
 import logging
+
+import numpy as np
+from numpy.fft import fft2, fftshift, ifft2
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import fftconvolve
+
 from concert.coroutines.base import background, run_in_executor
 from concert.quantities import q
 
@@ -135,6 +139,9 @@ async def find_sphere_centers(producer, supersampling=1, correlation_threshold=N
         coros.append(run_in_executor(_process_one, image))
 
     results = await asyncio.gather(*coros)
+    if not results:
+        raise ValueError("At least one image is required")
+    a = results[0][0]
 
     for i, (image, mask, in_fov) in enumerate(results):
         images.append(image)
@@ -248,7 +255,6 @@ def _find_peak_subpix(peak, image, supersampling=16):
     """Supersample vertical line at the *peak* (y, x) position by *supersampling* and look for the
     steepest gradient in the region (peak[0] - 1, peak[0] + 1) in the high resolution line.
     """
-    from scipy.ndimage import gaussian_filter1d
     dy = 8
     y_start = max(peak[0] - dy, 0)
     line = image[y_start:min(peak[0] + dy, image.shape[0]), peak[1]]
@@ -321,7 +327,7 @@ def _get_axis_intersection(p_1, p_2, shape):
     # First check if the center lies on an edge
     if p_1[0] == p_2[0]:
         return [(p_1[0], (p_1[1] + p_2[1]) / 2)]
-    elif p_1[1] == p_2[1]:
+    if p_1[1] == p_2[1]:
         return [((p_1[0] + p_2[0]) / 2, p_1[1])]
 
     p_x = (p_1[1] + p_2[1]) / 2
@@ -362,10 +368,9 @@ def center_of_mass(frame):
     total = frame.sum()
     if total == 0:
         return np.array([-1, -1])
-    else:
-        y = (frame.sum(1) * np.arange(frm_shape[0])).sum() / total
-        x = (frame.sum(0) * np.arange(frm_shape[1])).sum() / total
-        return np.array([y, x])
+    y = (frame.sum(1) * np.arange(frm_shape[0])).sum() / total
+    x = (frame.sum(0) * np.arange(frm_shape[1])).sum() / total
+    return np.array([y, x])
 
 
 def correlate(first, second, first_y=0, second_y=0, overlap_height=None, supersampling=1):
@@ -373,8 +378,6 @@ def correlate(first, second, first_y=0, second_y=0, overlap_height=None, supersa
     image vertically to (*first_y*, *first_y* + *overlap_height*) and second to (*second_y*,
     *second_y* + *overlap_height*).
     """
-    from numpy.fft import fft2, ifft2, fftshift
-
     try:
         from skimage.filters import sobel
         from skimage.transform import resize

@@ -1,11 +1,11 @@
 """PCO cameras implementation."""
 
-from datetime import datetime
-import numpy as np
 import logging
+from datetime import datetime
+
+import numpy as np
 
 from concert.coroutines.base import background
-
 from concert.devices.cameras.uca import Camera as UcaCamera
 from concert.helpers import ImageWithMetadata
 
@@ -13,6 +13,7 @@ LOG = logging.getLogger(__name__)
 
 
 class Camera(UcaCamera):
+    """Provide camera-specific acquisition behavior."""
     async def __ainit__(self, *, name="pco", params=None, **kwargs):
         self._timestamp_enabled = False
         await super().__ainit__(name=name, params=params, **kwargs)
@@ -23,6 +24,7 @@ class Camera(UcaCamera):
 
     @background
     async def start_readout(self):
+        """Start readout."""
         self._timestamp_enabled = await self.get_timestamp() in ['both', 'binary']
         await super().start_readout()
 
@@ -93,7 +95,7 @@ class Timestamp:
         return self._time
 
     def __repr__(self):
-        return 'Timestamp(number={}, time={})'.format(self.number, self.time)
+        return f'Timestamp(number={self.number}, time={self.time})'
 
 
 def _concatenate_ints(sequence):
@@ -105,4 +107,3 @@ def _concatenate_ints(sequence):
 
 class TimestampError(Exception):
     """Bad timestamp error."""
-    pass

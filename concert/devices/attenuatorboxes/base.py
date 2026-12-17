@@ -27,4 +27,3 @@ class AttenuatorBox(Device):
 
 class AttenuatorBoxError(Exception):
     ''' Attenuator related error'''
-    pass

@@ -44,7 +44,7 @@ def eval_source(source: bytes, module_dict: dict, filename: str = ''):
     loop runs are attempted.
     """
     def _is_import(node):
-        return isinstance(node, ast.Import) or isinstance(node, ast.ImportFrom)
+        return isinstance(node, (ast.Import, ast.ImportFrom))
 
     def _eval_submodule(start, stop):
         # Make an empty tree and fill it with a portion of *nodes* from the *module* tree
@@ -183,6 +183,7 @@ class _AsyncMetaPathFinder(importlib.abc.MetaPathFinder):
     instantiated with our _AsyncLoader for the handling of `await' outside of `async def' functions.
     """
     def find_spec(self, fullname, path, target=None):
+        """Find spec."""
         global _ASYNC_IMPORT_PATH
 
         if path is None:

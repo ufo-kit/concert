@@ -17,7 +17,7 @@ async def produce_frames(num_frames=3, shape=(2, 2)):
 class TestCoroutines(TestCase):
 
     def setUp(self):
-        super(TestCoroutines, self).setUp()
+        super().setUp()
         self.data = None
         self.iteration = 0
 

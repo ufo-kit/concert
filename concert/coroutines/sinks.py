@@ -1,3 +1,5 @@
+"""Asynchronous sinks for consuming data streams."""
+
 import asyncio
 import logging
 import numpy as np
@@ -8,7 +10,7 @@ from concert.coroutines.base import background
 LOG = logging.getLogger(__name__)
 
 
-class Result(object):
+class Result:
     """
     The object is callable and when called it becomes a coroutine which accepts
     items and stores them in a variable which allows the user to obtain the
@@ -37,7 +39,7 @@ async def null(producer):
     A black-hole.
     """
     try:
-        async for item in producer:
+        async for _ in producer:
             pass
     except asyncio.CancelledError:
         LOG.log(AIODEBUG, 'null cancelled')
@@ -52,13 +54,13 @@ async def count(producer):
     Count number of produced items.
     """
     i = 0
-    async for item in producer:
+    async for _ in producer:
         i += 1
 
     return i
 
 
-class Accumulate(object):
+class Accumulate:
     """Accumulate items in a list or a numpy array if *shape* is given, *dtype* is the data type. If
     *reset_on_call* is True, the saved values will be overwritten every time the accumulator is
     called, otherwise they will be appended.
@@ -82,10 +84,10 @@ class Accumulate(object):
 
         if isinstance(self.items, list):
             return self._process(producer)
-        else:
-            return self._process_numpy(producer)
+        return self._process_numpy(producer)
 
     def reset(self):
+        """Reset the accumulated state."""
         if isinstance(self.items, list):
             del self.items[:]
         else:

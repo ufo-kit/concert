@@ -1,3 +1,5 @@
+"""Physical quantity and unit definitions."""
+
 import pint
 from pint.errors import DimensionalityError
 from pint.util import to_units_container

@@ -20,7 +20,7 @@ from concert.networking.base import ZmqReceiver
 class TestDummyCamera(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDummyCamera, self).asyncSetUp()
+        await super().asyncSetUp()
         self.background = np.ones((256, 256), dtype=np.uint16)
         self.camera = await Camera(background=self.background)
 

@@ -5,7 +5,7 @@ from concert.tests import TestCase
 class TestSampleChanger(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestSampleChanger, self).asyncSetUp()
+        await super().asyncSetUp()
         self.samplechanger = await SampleChanger()
 
     def test_set_sample(self):

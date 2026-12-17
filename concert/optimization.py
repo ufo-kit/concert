@@ -7,7 +7,12 @@ to
 
 This module provides execution routines and algorithms for optimization.
 """
+import asyncio
 import logging
+from threading import Thread
+
+from scipy.optimize import minimize
+
 from concert.coroutines.base import background
 from concert.quantities import q
 
@@ -146,10 +151,6 @@ async def scipy_minimize(func, x_0, **kwargs):
     """Use :py:func:`scipy.optimize.minimize`, *func* is a coroutine function, the translation to
     scipy is taken care of here. *x_0* is the initial guess and *kwargs* are passed to *minimize*.
     """
-    import asyncio
-    from threading import Thread
-    from scipy.optimize import minimize
-
     def optimize_in_thread(loop, future):
         # This function runs in a separate thread, never use the loop in any other way than
         # abc_threadsafe.

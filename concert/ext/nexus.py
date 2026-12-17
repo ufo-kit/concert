@@ -1,95 +1,176 @@
 """
-NeXus file format related utitilities.
+NeXus file format related utilities.
 
-This module provides convenience utilities to create NeXus-compatible data
-sets. It uses NeXpy_ to interface with NeXus.
-
-.. _NeXpy: http://wiki.nexusformat.org/NeXpy
+This module provides an HDF5-backed implementation of :class:`.Walker`.
 """
-from logging import StreamHandler
-from concert.coroutines.base import background
-from concert.storage import Walker, StorageError
+import logging
+import posixpath
+
+from concert.loghandler import AsyncLoggingHandlerCloser
+from concert.storage import StorageError, Walker
 
 try:
     import h5py
 except ImportError:
-    print("h5py is not installed")
+    h5py = None
+
+
+class Hdf5LoggingHandler(logging.StreamHandler):
+    """Logging handler which writes records to an HDF5 dataset."""
+
+    async def aflush(self) -> None:
+        """Flush pending log records to the HDF5 file."""
+        self.flush()
+
+    async def aclose(self) -> None:
+        """Flush and close the handler."""
+        self.flush()
+        self.close()
 
 
 class Hdf5Walker(Walker):
+    """Walk through groups and write image sequences in an HDF5 file."""
 
-    """An HDF5 file walker implementation."""
-
-    def __init__(self, hdf5, dsetname='frames', log=None, log_name='log'):
+    async def __ainit__(
+        self, *, root=None, dsetname='frames', hdf5=None, log=None, log_name='log', **kwargs
+    ) -> None:
         """
-        *hdf5* is a writeable h5py.File file. *fname* is the dataset name that the
-        sequence is stored in.
+        Initialize the walker at the root of writable HDF5 file or group *hdf5*.
+
+        If *log* is a logger, attach an HDF5 logging handler which writes to
+        *log_name*. The handler is also available as :attr:`log_handler`.
         """
-        log_handler = None
-        if log:
-            dtype = h5py.special_dtype(vlen=bytes)
-            # Append to log if existing
-            if log_name not in hdf5:
-                log_dset = hdf5.create_dataset(log_name, (1,), maxshape=(None,), dtype=dtype)
-            else:
-                log_dset = hdf5[log_name]
-            log_handler = StreamHandler(stream=Hdf5Stream(log_dset))
+        if hdf5 is None:
+            hdf5 = root
+        if h5py is None:
+            raise ImportError("Hdf5Walker requires h5py")
+        if not isinstance(hdf5, (h5py.File, h5py.Group)):
+            raise TypeError("hdf5 must be a writable h5py File or Group")
 
-        super(Hdf5Walker, self).__init__(hdf5, dsetname=dsetname, log=log, log_handler=log_handler)
+        self._root_group = hdf5
+        self.log_handler = None
+        await super().__ainit__(root=hdf5.name, dsetname=dsetname, **kwargs)
 
-    def _descend(self, name):
-        if self.exists(name):
-            self._current = self._current[name]
-        else:
-            self._current = self._current.create_group(name)
+        if log is not None:
+            self.log_handler = await self.register_logger(
+                logger_name=getattr(log, 'name', ''),
+                log_level=getattr(log, 'level', logging.NOTSET),
+                file_name=log_name,
+            )
+            if isinstance(log, logging.Logger):
+                log.addHandler(self.log_handler)
 
-    def _ascend(self):
+    async def home(self) -> None:
+        """Return to the root HDF5 group."""
+        self._current = self._root_group
+
+    async def _get_current(self) -> str:
+        """Return the path of the current HDF5 group."""
+        return self._current.name
+
+    async def _descend(self, name: str) -> None:
+        """Descend into *name*, creating missing groups."""
+        if name in self._current:
+            target = self._current[name]
+            if not isinstance(target, h5py.Group):
+                raise StorageError(f"`{target.name}' is not a group")
+            self._current = target
+            return
+        self._current = self._current.create_group(name)
+
+    async def _ascend(self) -> None:
+        """Ascend to the parent group without leaving the walker root."""
+        if self._current == self._root_group:
+            raise StorageError(f"Cannot break out of `{self._root_group.name}'.")
         self._current = self._current.parent
 
-    def exists(self, *paths):
-        """Check if *paths* exist."""
-        return '/'.join(paths) in self.current
+    async def exists(self, *paths: str) -> bool:
+        """Return whether *paths* exists below the current group."""
+        if not paths:
+            return True
+        return posixpath.join(*paths) in self._current
 
-    @background
-    async def write(self, producer, dsetname=None):
-        """Write frames from *producer* to data set *dsetname*."""
-        i = 0
+    async def _create_writer(self, producer, dsetname=None):
+        """Write all images from *producer* into one extensible dataset."""
+        dsetname = dsetname or await self.get_dsetname()
+        if dsetname in self._current:
+            path = posixpath.join(self._current.name, dsetname)
+            raise StorageError(f"`{path}' is not empty")
 
+        dataset = None
+        index = 0
         async for data in producer:
-            shape = (i + 1, ) + data.shape
-            if i == 0:
-                maxshape = (None, ) + data.shape
-                dsetname = dsetname or self.dsetname
+            if dataset is None:
+                shape = (0,) + data.shape
+                dataset = self._current.create_dataset(
+                    dsetname,
+                    shape=shape,
+                    maxshape=(None,) + data.shape,
+                    dtype=data.dtype,
+                )
+            elif data.shape != dataset.shape[1:]:
+                raise StorageError(
+                    f"Image shape {data.shape} does not match dataset shape "
+                    f"{dataset.shape[1:]}"
+                )
 
-                if dsetname in self._current:
-                    raise StorageError("`{}' is not empty".format(self._current.name + '/'
-                                                                  + dsetname))
+            dataset.resize(index + 1, axis=0)
+            dataset[index] = data
+            index += 1
 
-                dset = self._current.create_dataset(dsetname, shape, maxshape=maxshape,
-                                                    dtype=data.dtype)
-            else:
-                dset.resize(shape)
-            dset[i, :, :] = data[:, :]
-            i += 1
+        if dataset is not None:
+            dataset.file.flush()
+
+    async def register_logger(
+        self, logger_name: str, log_level: int, file_name: str
+    ) -> AsyncLoggingHandlerCloser:
+        """Create an HDF5-backed logging handler in the current group."""
+        del logger_name
+        if file_name in self._current:
+            dataset = self._current[file_name]
+            if not isinstance(dataset, h5py.Dataset) or dataset.ndim != 1:
+                raise StorageError(f"`{dataset.name}' is not a one-dimensional dataset")
+            if dataset.maxshape is None or dataset.maxshape[0] is not None:
+                raise StorageError(f"`{dataset.name}' is not extensible")
+        else:
+            dataset = self._current.create_dataset(
+                file_name,
+                shape=(0,),
+                maxshape=(None,),
+                dtype=h5py.string_dtype(encoding='utf-8'),
+            )
+
+        handler = Hdf5LoggingHandler(Hdf5Stream(dataset))
+        handler.setLevel(log_level)
+        return handler
+
+    async def log_to_json(self, payload: str, filename: str = "experiment.json") -> None:
+        """Write JSON *payload* to a scalar string dataset named *filename*."""
+        if filename in self._current:
+            del self._current[filename]
+        self._current.create_dataset(
+            filename,
+            data=payload,
+            dtype=h5py.string_dtype(encoding='utf-8'),
+        )
+        self._current.file.flush()
 
 
-class Hdf5Stream(object):
-    """A stream for logging output into an hdf5 file. *dataset* is the dataset of the file to which
-    the log output will be written as plain text. The dataset must be resizable and accept plain
-    text.
-    """
+class Hdf5Stream:
+    """Append text written by a logging handler to an HDF5 dataset."""
 
     def __init__(self, dataset):
-        """Constructor."""
         self._dset = dataset
-        self._iteration = dataset.shape[0] - 1
 
     def write(self, data):
-        """Write logging *data*."""
-        self._dset[self._iteration] = data
-        self._iteration += 1
-        self._dset.resize((self._iteration + 1,))
+        """Append logging *data* to the dataset."""
+        if not data:
+            return 0
+        index = self._dset.shape[0]
+        self._dset.resize(index + 1, axis=0)
+        self._dset[index] = data
+        return len(data)
 
     def flush(self):
-        """flush the stream to the file."""
+        """Flush the stream's HDF5 file."""
         self._dset.file.flush()

@@ -4,14 +4,17 @@ storage.py
 Storage implementations.
 """
 from __future__ import annotations
+
 import asyncio
-import os
 import logging
+import os
 import re
-import zmq
-import tifffile
 from abc import abstractmethod
 from typing import Optional, AsyncIterable, Awaitable, Type, Iterable, Set
+
+import tifffile
+import zmq
+
 from concert.base import Parameterizable, Parameter
 from concert.config import DISTRIBUTED_TANGO_TIMEOUT
 from concert.coroutines.base import background
@@ -62,6 +65,7 @@ try:
     import fabio
 
     def read_edf_via_fabio(filename):
+        """Read edf via fabio."""
         edf = fabio.edfimage.edfimage()
         edf.read(filename)
         return edf.data
@@ -100,7 +104,7 @@ def create_directory(directory, rights="750"):
     representing a combination for user, group, others.
     """
     if not os.path.exists(directory):
-        LOG.debug("Creating directory {}".format(directory))
+        LOG.debug("Creating directory %s", directory)
         os.makedirs(directory, int(rights, base=8))
 
 
@@ -143,8 +147,8 @@ async def write_images(producer: AsyncIterable[ArrayLike],
                     not im_writer or written + image.nbytes > bytes_per_file):
                 if im_writer:
                     im_writer.close()
-                    LOG.debug('Writer "{}" closed'.format(prefix.format(start_index
-                                                                        + file_index - 1)))
+                    LOG.debug('Writer "%s" closed',
+                              prefix.format(start_index + file_index - 1))
                 im_writer = writer(prefix.format(start_index + file_index), bytes_per_file,
                                    first_frame=start_index + i)
                 file_index += 1
@@ -158,8 +162,7 @@ async def write_images(producer: AsyncIterable[ArrayLike],
     finally:
         if im_writer:
             im_writer.close()
-            LOG.debug('Writer "{}" closed'.format(
-                prefix.format(start_index + file_index - 1)))
+            LOG.debug('Writer "%s" closed', prefix.format(start_index + file_index - 1))
 
 
 class Walker(Parameterizable):
@@ -202,12 +205,10 @@ class Walker(Parameterizable):
     @abstractmethod
     async def _descend(self, name: str) -> None:
         """Descend to *name*."""
-        ...
 
     @abstractmethod
     async def _ascend(self) -> None:
         """Ascend from current depth."""
-        ...
 
     @abstractmethod
     async def _create_writer(self, producer: AsyncIterable[ArrayLike],
@@ -216,12 +217,10 @@ class Walker(Parameterizable):
         Subclass should provide the implementation for, how the writer should
         be created for asynchronously received data
         """
-        ...
 
     @abstractmethod
     async def _get_current(self) -> str:
         """Fetches the current from internal contex"""
-        ...
 
     async def _get_root(self) -> str:
         """Fetches the root from internal context"""
@@ -297,7 +296,6 @@ class Walker(Parameterizable):
     async def register_logger(self, logger_name: str, log_level: int,
                               file_name: str) -> AsyncLoggingHandlerCloser:
         """Registers a logger with walker device server and provides a remote logging handler"""
-        ...
 
     @abstractmethod
     @background
@@ -310,7 +308,6 @@ class Walker(Parameterizable):
         :param payload: content to write
         :type payload: str
         """
-        ...
 
 
 class DummyWalker(Walker):
@@ -327,6 +324,7 @@ class DummyWalker(Walker):
 
     @property
     async def paths(self) -> Iterable[str]:
+        """Return the paths created by the dummy walker."""
         return self._paths
 
     async def exists(self, *paths) -> bool:
@@ -351,7 +349,7 @@ class DummyWalker(Walker):
 
         async def _append_paths() -> None:
             i = 0
-            async for item in producer:
+            async for _ in producer:
                 self._paths.add(os.path.join(path, str(i)))
                 i += 1
         return await _append_paths()
@@ -401,7 +399,7 @@ class DirectoryWalker(Walker):
 
     async def _ascend(self) -> None:
         if self._current == self._root:
-            raise StorageError("Cannot break out of `{}'.".format(self._root))
+            raise StorageError(f"Cannot break out of `{self._root}'.")
         self._current = os.path.dirname(self._current)
 
     async def _get_current(self) -> str:
@@ -422,7 +420,7 @@ class DirectoryWalker(Walker):
         if self._dset_exists(dsetname):
             dset_prefix = split_dsetformat(dsetname)
             dset_path = os.path.join(self._current, dset_prefix)
-            raise StorageError("`{}' is not empty".format(dset_path))
+            raise StorageError(f"`{dset_path}' is not empty")
         prefix = os.path.join(self._current, dsetname)
         return await write_images(
             producer,
@@ -435,7 +433,7 @@ class DirectoryWalker(Walker):
     def _dset_exists(self, dsetname: str) -> bool:
         """Check if *dsetname* exists on the current level."""
         if not re.match('.*{.*}.*', dsetname):
-            raise ValueError('dsetname `{}\' has wrong format'.format(dsetname))
+            raise ValueError(f'dsetname `{dsetname}\' has wrong format')
         filenames = os.listdir(self._current)
         for name in filenames:
             if name.startswith(split_dsetformat(dsetname)):
@@ -618,7 +616,6 @@ class RemoteDirectoryWalker(Walker):
 
 class StorageError(Exception):
     """Exception related to logical issues with storage"""
-    ...
 
 
 if __name__ == "__main__":

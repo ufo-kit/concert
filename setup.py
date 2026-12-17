@@ -31,7 +31,7 @@ setup(
     description="Lightweight beamline control system",
     long_description=open('README.rst').read(),
     install_requires=[
-        'ipython',
+        'ipython>=8.0',
         'matplotlib',
         'numpy',
         'pint>=0.12',
@@ -43,5 +43,9 @@ setup(
         'pyzmq>=23.2.1',
         'psutil'
     ],
+    extras_require={
+        'pylint': ['pylint>=3.3,<5'],
+        'dev': ['pre-commit', 'pylint>=3.3,<5'],
+    },
     test_suite='concert.tests',
 )

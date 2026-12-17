@@ -11,10 +11,12 @@ LOG = logging.getLogger(__name__)
 
 
 async def set_evalue(instance, value):
+    """Set evalue."""
     instance._value = value
 
 
 async def get_evalue(instance):
+    """Return evalue."""
     return instance._value
 
 
@@ -102,13 +104,13 @@ class DummyDevice(Device):
         await self._do_nothing(value=value)
 
     async def _do_nothing(self, value=None):
-        LOG.log(AIODEBUG, f'Start doing nothing: {value}')
+        LOG.log(AIODEBUG, 'Start doing nothing: %s', value)
         try:
             await asyncio.sleep(1)
-            LOG.log(AIODEBUG, f'Stop doing nothing: {value}')
+            LOG.log(AIODEBUG, 'Stop doing nothing: %s', value)
             return value
         except asyncio.CancelledError:
-            LOG.log(AIODEBUG, f'Doing nothing cancelled: {value}')
+            LOG.log(AIODEBUG, 'Doing nothing cancelled: %s', value)
             raise
 
     async def _emergency_stop(self):
@@ -139,31 +141,37 @@ position_foo = 0 * q.mm
 
 
 def get_lower_foo_softlimit():
+    """Return lower foo softlimit."""
     global lower_foo
     return lower_foo
 
 
 def get_upper_foo_softlimit():
+    """Return upper foo softlimit."""
     global upper_foo
     return upper_foo
 
 
 def set_lower_foo_softlimit(value):
+    """Set lower foo softlimit."""
     global lower_foo
     lower_foo = value
 
 
 def set_upper_foo_softlimit(value):
+    """Set upper foo softlimit."""
     global upper_foo
     upper_foo = value
 
 
 def get_foo_from_hardware():
+    """Return foo from hardware."""
     global position_foo
     return position_foo
 
 
 def send_foo_to_hardware(value):
+    """Send foo to hardware."""
     global position_foo
     position_foo = value
 
@@ -213,31 +221,37 @@ position_bar = 0 * q.mm
 
 
 async def get_lower_bar_softlimit():
+    """Return lower bar softlimit."""
     global lower_bar
     return lower_bar
 
 
 async def get_upper_bar_softlimit():
+    """Return upper bar softlimit."""
     global upper_bar
     return upper_bar
 
 
 async def set_lower_bar_softlimit(value):
+    """Set lower bar softlimit."""
     global lower_bar
     lower_bar = value
 
 
 async def set_upper_bar_softlimit(value):
+    """Set upper bar softlimit."""
     global upper_bar
     upper_bar = value
 
 
 async def get_bar_from_hardware(cls):
+    """Return bar from hardware."""
     global position_bar
     return position_bar
 
 
 async def send_bar_to_hardware(cls, value):
+    """Send bar to hardware."""
     global position_bar
     position_bar = value
 

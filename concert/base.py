@@ -2,15 +2,16 @@
 """Core module Parameters"""
 import abc
 import asyncio
-import numpy as np
-import logging
 import functools
 import inspect
+import logging
 import types
 from typing import List, Union
 
-from concert.helpers import memoize, get_state_from_awaitable
+import numpy as np
+
 from concert.coroutines.base import background, get_event_loop, run_in_loop, wait_until
+from concert.helpers import memoize, get_state_from_awaitable
 from concert.quantities import q
 
 
@@ -141,7 +142,7 @@ class StateError(Exception):
 
     def __init__(self, error_state, msg=None):
         self.state = error_state
-        self.msg = msg if msg else "Got into `{}'".format(error_state)
+        self.msg = msg if msg else f"Got into `{error_state}'"
 
     def __str__(self):
         return self.msg
@@ -149,32 +150,29 @@ class StateError(Exception):
 
 class UnitError(ValueError):
     """Raised when an operation is passed value with an incompatible unit."""
-    pass
 
 
 class LimitError(ValueError):
     """Raised when an operation is passed a value that exceeds a limit."""
-    pass
 
 
 class SoftLimitError(LimitError):
     """Raised when a soft limit is hit on the device."""
-    pass
 
 
 class HardLimitError(StateError):
     """Raised when device goes into hardlimit error state."""
 
     def __init__(self, error_state='hard-limit', msg=None):
-        super(HardLimitError, self).__init__(error_state, msg)
+        super().__init__(error_state, msg)
 
 
 class ParameterError(Exception):
     """Raised when a parameter is accessed that does not exists."""
 
     def __init__(self, parameter):
-        msg = "`{0}' is not a parameter".format(parameter)
-        super(ParameterError, self).__init__(msg)
+        msg = f"`{parameter}' is not a parameter"
+        super().__init__(msg)
 
 
 class AccessorNotImplementedError(NotImplementedError):
@@ -185,42 +183,41 @@ class ReadAccessError(Exception):
     """Raised when user tries to read a parameter that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid read access on {0}".format(parameter))
-        msg = "parameter `{0}' cannot be read".format(parameter)
-        super(ReadAccessError, self).__init__(msg)
+        LOG.warning("Invalid read access on %s", parameter)
+        msg = f"parameter `{parameter}' cannot be read"
+        super().__init__(msg)
 
 
 class TargetAccessError(Exception):
     """Raised when user tries to read parameter's target value that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid read access on {0}".format(parameter))
-        msg = "parameter's `{0}' target value cannot be read".format(parameter)
-        super(TargetAccessError, self).__init__(msg)
+        LOG.warning("Invalid read access on %s", parameter)
+        msg = f"parameter's `{parameter}' target value cannot be read"
+        super().__init__(msg)
 
 
 class WriteAccessError(Exception):
     """Raised when user tries to read a parameter that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid write access on {0}".format(parameter))
-        msg = "parameter `{0}' cannot be written".format(parameter)
-        super(WriteAccessError, self).__init__(msg)
+        LOG.warning("Invalid write access on %s", parameter)
+        msg = f"parameter `{parameter}' cannot be written"
+        super().__init__(msg)
 
 
 class SelectionError(Exception):
     """Raised when user tries to set selection parameter to unknown value."""
 
     def __init__(self, parameter, value, values):
-        LOG.warning("Invalid write access on {0}".format(parameter))
-        msg = "Value `{}' not in `{}'".format(value, values)
-        super(SelectionError, self).__init__(msg)
+        LOG.warning("Invalid write access on %s", parameter)
+        msg = f"Value `{value}' not in `{values}'"
+        super().__init__(msg)
 
 
 class LockError(Exception):
     """Raised when parameter is locked."""
 
-    pass
 
 
 def transition(immediate=None, target=None, state_name='state'):
@@ -311,7 +308,7 @@ def check(source: Union[str, List[str]] = '*', target: Union[str, List[str]] = '
     return wrapped
 
 
-class Parameter(object):
+class Parameter:
     """A parameter with getter and setter.
 
     Parameters are similar to normal Python properties and can additionally
@@ -364,18 +361,22 @@ class Parameter(object):
 
     @memoize
     def setter_name(self):
+        """Return the private setter method name."""
         return '_set_' + self.name
 
     @memoize
     def getter_name(self):
+        """Return the private getter method name."""
         return '_get_' + self.name
 
     @memoize
     def getter_name_target(self):
+        """Return the private target getter method name."""
         return '_get_target_' + self.name
 
     @memoize
     def get_getter(self, instance):
+        """Return getter."""
         if self.fget:
             getter = functools.partial(self.fget, instance)
         else:
@@ -385,6 +386,7 @@ class Parameter(object):
 
     @memoize
     def get_target_getter(self, instance):
+        """Return target getter."""
         if self.fget_target:
             target_getter = functools.partial(self.fget_target, instance)
         else:
@@ -394,6 +396,7 @@ class Parameter(object):
 
     @memoize
     def get_setter(self, instance):
+        """Return setter."""
         if self.fset:
             # If check is supplied to the Parameter do not apply partial because it will be applied
             # below
@@ -474,7 +477,7 @@ class State(Parameter):
     """
 
     def __init__(self, default=None, fget=None, fset=None, data=None, check=None, help=None):
-        super(State, self).__init__(fget=fget, help=help)
+        super().__init__(fget=fget, help=help)
         self.default = default
 
     def __set__(self, instance, value):
@@ -497,7 +500,7 @@ class Selection(Parameter):
 
         *iterable* is the list of things, that a selection can be.
         """
-        super(Selection, self).__init__(fget=fget, fset=fset, check=check, help=help)
+        super().__init__(fget=fget, fset=fset, check=check, help=help)
         self.iterable = iterable
 
 
@@ -515,7 +518,7 @@ class Quantity(Parameter):
         *unit* is a Pint quantity. *lower* and *upper* denote soft limits
         between the :class:`.Quantity` values can lie.
         """
-        super(Quantity, self).__init__(fget=fget, fset=fset, fget_target=fget_target, data=data,
+        super().__init__(fget=fget, fset=fset, fget_target=fget_target, data=data,
                                        check=check, help=help)
         self.unit = unit
 
@@ -529,34 +532,42 @@ class Quantity(Parameter):
         self.user_upper_setter = user_upper_setter
 
     def convert(self, value):
+        """Convert the value to the configured representation."""
         return value.to(self.unit)
 
     @memoize
     def lower_user_setter_name(self):
+        """Return the lower user-limit setter name."""
         return '_set_' + self.name + '_lower_user_limit'
 
     @memoize
     def lower_user_getter_name(self):
+        """Return the lower user-limit getter name."""
         return '_get_' + self.name + "_lower_user_limit"
 
     @memoize
     def upper_user_setter_name(self):
+        """Return the upper user-limit setter name."""
         return '_set_' + self.name + '_upper_user_limit'
 
     @memoize
     def upper_user_getter_name(self):
+        """Return the upper user-limit getter name."""
         return '_get_' + self.name + "_upper_user_limit"
 
     @memoize
     def lower_external_getter_name(self):
+        """Return the lower external-limit getter name."""
         return '_get_' + self.name + "_lower_external_limit"
 
     @memoize
     def upper_external_getter_name(self):
+        """Return the upper external-limit getter name."""
         return '_get_' + self.name + "_upper_external_limit"
 
     @memoize
     def get_lower_user_getter(self, instance):
+        """Return lower user getter."""
         if self.user_lower_getter:
             lower_user = functools.partial(self.user_lower_getter, instance)
         elif hasattr(instance, self.lower_user_getter_name()):
@@ -568,6 +579,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_upper_user_getter(self, instance):
+        """Return upper user getter."""
         if self.user_upper_getter:
             upper_user = functools.partial(self.user_upper_getter, instance)
         elif hasattr(instance, self.upper_user_getter_name()):
@@ -579,6 +591,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_lower_external_getter(self, instance):
+        """Return lower external getter."""
         if self.external_lower_getter:
             lower_external = self.external_lower_getter
         elif hasattr(instance, self.lower_external_getter_name()):
@@ -590,6 +603,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_upper_external_getter(self, instance):
+        """Return upper external getter."""
         if self.external_upper_getter:
             upper_external = self.external_upper_getter
         elif hasattr(instance, self.upper_external_getter_name()):
@@ -601,6 +615,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_lower_user_setter(self, instance):
+        """Return lower user setter."""
         if self.user_lower_setter:
             lower_user = functools.partial(self.user_lower_setter, instance)
         elif hasattr(instance, self.lower_user_setter_name()):
@@ -612,6 +627,7 @@ class Quantity(Parameter):
 
     @memoize
     def get_upper_user_setter(self, instance):
+        """Return upper user setter."""
         if self.user_upper_setter:
             upper_user = functools.partial(self.user_upper_setter, instance)
         elif hasattr(instance, self.upper_user_setter_name()):
@@ -647,12 +663,13 @@ def quantity(unit=None, lower=None, upper=None, data=None, check=None, help=None
     return wrapper
 
 
-class ParameterValue(object):
+class ParameterValue:
     """Value object of a :class:`.Parameter`."""
 
     def __init__(self, instance, parameter):
         self._lock = asyncio.Lock()
         self._locked = False
+        self._permanently_locked = False
         self._instance = instance
         self._parameter = parameter
         self._saved = []
@@ -671,11 +688,11 @@ class ParameterValue(object):
     def __repr__(self):
         if get_event_loop().is_running():
             return repr(self._parameter)
-        else:
-            return run_in_loop(self.info_table).get_string()
+        return run_in_loop(self.info_table).get_string()
 
     @property
     async def info_table(self):
+        """Return a table describing the available parameters."""
         from concert.session.utils import get_default_table
         locked = "yes" if self.locked else "no"
         table = get_default_table(["attribute", "value"])
@@ -690,10 +707,12 @@ class ParameterValue(object):
 
     @property
     def name(self):
+        """Return the parameter name."""
         return self._parameter.name
 
     @property
     def data(self):
+        """Return the parameter metadata."""
         return self._parameter.data
 
     @property
@@ -704,11 +723,13 @@ class ParameterValue(object):
 
     @property
     def target_readable(self):
+        """Return whether the target value can be read."""
         return (getattr(self._instance, '_get_target_' + self.name)
                 is not _getter_target_not_implemented or self._parameter.fget_target is not None)
 
     @property
     def target(self):
+        """Return the current target value synchronously."""
         return run_in_loop(
             self.get_target(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -762,7 +783,7 @@ class ParameterValue(object):
             await wait_on
 
         if self.locked:
-            raise LockError("Parameter `{}' is locked for writing".format(self._parameter.name))
+            raise LockError(f"Parameter `{self._parameter.name}' is locked for writing")
 
         try:
             setter = self._parameter.get_setter(self._instance)
@@ -778,11 +799,9 @@ class ParameterValue(object):
             if instance_name:
                 setattr(self._instance, 'name_for_log', instance_name)
         if instance_name:
-            msg = "set {}::{}.{}='{}'"
-            LOG.info(msg.format(name, instance_name, self._parameter.name, value))
+            LOG.info("set %s::%s.%s='%s'", name, instance_name, self._parameter.name, value)
         else:
-            msg = "set {}::{}='{}'"
-            LOG.info(msg.format(name, self._parameter.name, value))
+            LOG.info("set %s::%s='%s'", name, self._parameter.name, value)
 
     @background
     async def stash(self):
@@ -792,7 +811,7 @@ class ParameterValue(object):
         to be later retrieved with :meth:`.ParameterValue.restore`.
         """
         if not self.writable:
-            raise ParameterError("Parameter `{}' is not writable".format(self.name))
+            raise ParameterError(f"Parameter `{self.name}' is not writable")
 
         if self.target_readable:
             self._saved.append(await self.get_target())
@@ -807,7 +826,7 @@ class ParameterValue(object):
         operation does nothing.
         """
         if not self.writable:
-            raise ParameterError("Parameter `{}' is not writable".format(self.name))
+            raise ParameterError(f"Parameter `{self.name}' is not writable")
 
         if self._saved:
             val = self._saved.pop()
@@ -823,15 +842,14 @@ class ParameterValue(object):
         cannot be unlocked anymore.
         """
 
-        def unlock_not_allowed():
-            raise LockError("Parameter `{}' cannot be unlocked".format(self._parameter.name))
-
         self._locked = True
         if permanent:
-            self.unlock = unlock_not_allowed
+            self._permanently_locked = True
 
     def unlock(self):
         """Unlock parameter for writing."""
+        if self._permanently_locked:
+            raise LockError(f"Parameter `{self._parameter.name}' cannot be unlocked")
         self._locked = False
 
     @background
@@ -864,15 +882,14 @@ class StateValue(ParameterValue):
                 if not hasattr(self._instance, f'_{self.name}_value'):
                     setattr(self._instance, f"_{self.name}_value", self._parameter.default)
                 return getattr(self._instance, f"_{self.name}_value")
-            else:
-                raise ReadAccessError(self.name)
+            raise ReadAccessError(self.name)
 
 
 class QuantityValue(ParameterValue):
     """Value object providing unit conversion and limits for a :class:`Quantity`."""
 
     def __init__(self, instance, quantity):
-        super(QuantityValue, self).__init__(instance, quantity)
+        super().__init__(instance, quantity)
         self._lower = quantity.lower
         self._upper = quantity.upper
         self._external_upper_getter = quantity.external_upper_getter
@@ -882,23 +899,24 @@ class QuantityValue(ParameterValue):
         self._user_upper_getter = quantity.user_upper_getter
         self._user_upper_setter = quantity.user_upper_setter
         self._limits_locked = False
+        self._limits_permanently_locked = False
 
     def lock_limits(self, permanent=False):
         """Lock limits, if *permanent* is True the limits cannot be unlocked anymore."""
 
-        def unlock_not_allowed():
-            raise LockError('Limits are locked permanently')
-
         self._limits_locked = True
         if permanent:
-            self.unlock_limits = unlock_not_allowed
+            self._limits_permanently_locked = True
 
     def unlock_limits(self):
         """Unlock limits."""
+        if self._limits_permanently_locked:
+            raise LockError('Limits are locked permanently')
         self._limits_locked = False
 
     @property
     def lower(self):
+        """Return the effective lower limit synchronously."""
         return run_in_loop(
             self.get_lower(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -924,14 +942,13 @@ class QuantityValue(ParameterValue):
         lower_user = await self.get_lower_user()
         if lower_user is None and lower_external is None:
             return None
-        elif lower_user is None and lower_external is not None:
+        if lower_user is None and lower_external is not None:
             return lower_external
-        elif lower_user is not None and lower_external is None:
+        if lower_user is not None and lower_external is None:
             return lower_user
-        else:
-            return np.max((lower_user.to(self._parameter.unit).magnitude,
-                           lower_external.to(self._parameter.unit).magnitude),
-                          axis=0) * self._parameter.unit
+        return np.max((lower_user.to(self._parameter.unit).magnitude,
+                       lower_external.to(self._parameter.unit).magnitude),
+                      axis=0) * self._parameter.unit
 
     @background
     async def set_lower(self, value):
@@ -952,6 +969,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def upper(self):
+        """Return the effective upper limit synchronously."""
         return run_in_loop(
             self.get_upper(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -977,14 +995,13 @@ class QuantityValue(ParameterValue):
         upper_user = await self.get_upper_user()
         if upper_user is None and upper_external is None:
             return None
-        elif upper_user is None and upper_external is not None:
+        if upper_user is None and upper_external is not None:
             return upper_external
-        elif upper_user is not None and upper_external is None:
+        if upper_user is not None and upper_external is None:
             return upper_user
-        else:
-            return np.min((upper_user.to(self._parameter.unit).magnitude,
-                           upper_external.to(self._parameter.unit).magnitude),
-                          axis=0) * self._parameter.unit
+        return np.min((upper_user.to(self._parameter.unit).magnitude,
+                       upper_external.to(self._parameter.unit).magnitude),
+                      axis=0) * self._parameter.unit
 
     @background
     async def set_upper(self, value):
@@ -1005,6 +1022,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def upper_user(self):
+        """Return the upper user limit synchronously."""
         return run_in_loop(
             self.get_upper_user(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1027,6 +1045,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def lower_user(self):
+        """Return the lower user limit synchronously."""
         return run_in_loop(
             self.get_lower_user(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1049,6 +1068,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def lower_external(self):
+        """Return the lower external limit synchronously."""
         return run_in_loop(
             self.get_lower_external(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1067,6 +1087,7 @@ class QuantityValue(ParameterValue):
 
     @property
     def upper_external(self):
+        """Return the upper external limit synchronously."""
         return run_in_loop(
             self.get_upper_external(),
             error_msg_if_running=_RUN_IN_LOOP_ERR_TMPL.format(
@@ -1085,7 +1106,7 @@ class QuantityValue(ParameterValue):
 
     @property
     async def info_table(self):
-        table = await super(QuantityValue, self).info_table
+        table = await super().info_table
         table.add_row(["lower", await self.get_lower()])
         table.add_row(["upper", await self.get_upper()])
 
@@ -1104,7 +1125,7 @@ class QuantityValue(ParameterValue):
 
     @background
     async def get(self, wait_on=None):
-        value = await super(QuantityValue, self).get(wait_on=wait_on)
+        value = await super().get(wait_on=wait_on)
 
         if value is not None:
             return self._parameter.convert(value)
@@ -1128,14 +1149,13 @@ class QuantityValue(ParameterValue):
             """check a <= b"""
             if not hasattr(a, 'shape') or len(a.shape) == 0:
                 return a <= b
-            else:
-                # Vector data type
-                valid_a = np.invert(np.isnan(a.magnitude))
-                valid_b = np.invert(np.isnan(b.magnitude))
-                valid = valid_a & valid_b
-                test_a = a[valid]
-                test_b = b[valid]
-                return np.all(test_a.to_base_units().magnitude <= test_b.to_base_units().magnitude)
+            # Vector data type
+            valid_a = np.invert(np.isnan(a.magnitude))
+            valid_b = np.invert(np.isnan(b.magnitude))
+            valid = valid_a & valid_b
+            test_a = a[valid]
+            test_b = b[valid]
+            return np.all(test_a.to_base_units().magnitude <= test_b.to_base_units().magnitude)
 
         lower = await self.get_lower()
         upper = await self.get_upper()
@@ -1149,7 +1169,7 @@ class QuantityValue(ParameterValue):
                 raise SoftLimitError(msg.format(value, lower, upper))
 
         converted = self._parameter.convert(value)
-        await super(QuantityValue, self).set(converted, wait_on=wait_on)
+        await super().set(converted, wait_on=wait_on)
 
     @background
     async def wait(self, value, eps=None, sleep_time=1e-1 * q.s, timeout=None):
@@ -1177,14 +1197,11 @@ class QuantityValue(ParameterValue):
         if self._limits_locked:
             raise LockError('upper limit locked')
         if not self.unit.is_compatible_with(value):
-            raise UnitError("limit units must be compatible with `{}'".format(self.unit))
+            raise UnitError(f"limit units must be compatible with `{self.unit}'")
 
 
 class SelectionValue(ParameterValue):
     """Descriptor for :class:`.Selection` class."""
-
-    def __init__(self, instance, selection):
-        super(SelectionValue, self).__init__(instance, selection)
 
     @background
     async def set(self, value, wait_on=None):
@@ -1196,7 +1213,7 @@ class SelectionValue(ParameterValue):
         if value not in self._parameter.iterable:
             raise SelectionError(self._parameter.name, value, self._parameter.iterable)
 
-        await super(SelectionValue, self).set(value, wait_on=wait_on)
+        await super().set(value, wait_on=wait_on)
 
     @property
     def values(self):
@@ -1223,7 +1240,7 @@ class AsyncType(abc.ABCMeta):
         # Create new class *name* and make sure it does not implement __init__.
         if '__init__' in dct:
             raise TypeError(f"AsyncObject `{name}' must define __ainit__ instead of __init__")
-        cls = super(AsyncType, meta).__new__(meta, name, bases, dct)
+        cls = super().__new__(meta, name, bases, dct)
         if hasattr(cls, '__ainit__'):
             # Copy the signature of __ainit__ to *cls* so that helper functions which pick up on
             # constructor attributes work
@@ -1258,33 +1275,6 @@ class AsyncType(abc.ABCMeta):
                     else:
                         bound_args[name] = value
             except TypeError:
-                # If binding fails, pass through original args/kwargs to let __ainit__
-                # produce its own error message.
-                bound_args = None
-                # Create a signature without 'self' for binding user-provided arguments.
-                non_self_params = [
-                    param for name, param in sig.parameters.items() if name != 'self'
-                ]
-                non_self_sig = inspect.Signature(non_self_params)
-                bound = non_self_sig.bind_partial(*args, **kwargs)
-                # Unwrap VAR_KEYWORD arguments (extra kwargs are wrapped in a dict).
-                # Reject VAR_POSITIONAL arguments to enforce keyword-only policy.
-                bound_args = {}
-                for name, value in bound.arguments.items():
-                    param = non_self_sig.parameters[name]
-                    if param.kind == inspect.Parameter.VAR_POSITIONAL:
-                        raise TypeError(
-                            f"{cls.__name__}.__ainit__() does not accept positional arguments, "
-                            f"only keyword arguments. Got {len(value)} positional argument(s)."
-                        )
-                    elif param.kind == inspect.Parameter.VAR_KEYWORD:
-                        bound_args.update(value)
-                    else:
-                        bound_args[name] = value
-            except TypeError as e:
-                # If binding fails or VAR_POSITIONAL is used, raise an error
-                if "does not accept positional arguments" in str(e):
-                    raise
                 # If binding fails, pass through original args/kwargs to let __ainit__
                 # produce its own error message.
                 bound_args = None
@@ -1334,7 +1324,10 @@ class AsyncObject(metaclass=AsyncType):
 
     async def __ainit__(self, **kwargs):
         if len(kwargs):
-            raise TypeError(f"Not all arguments were used. Check for correct spelling of keyword arguments. Remaining arguments are {kwargs.keys()}")
+            raise TypeError(
+                "Not all arguments were used. Check for correct spelling of keyword arguments. "
+                f"Remaining arguments are {kwargs.keys()}"
+            )
 
 
 class Parameterizable(AsyncObject, abc.ABC):
@@ -1507,14 +1500,12 @@ class Parameterizable(AsyncObject, abc.ABC):
     def __str__(self):
         if get_event_loop().is_running():
             return super().__str__()
-        else:
-            return run_in_loop(self.info_table).get_string(sortby="Parameter")
+        return run_in_loop(self.info_table).get_string(sortby="Parameter")
 
     def __repr__(self):
         if get_event_loop().is_running():
             return super().__repr__()
-        else:
-            return '\n'.join([super(Parameterizable, self).__repr__(), str(self)])
+        return '\n'.join([super().__repr__(), str(self)])
 
     def __iter__(self):
         for param in sorted(self._params.values()):
@@ -1531,6 +1522,7 @@ class Parameterizable(AsyncObject, abc.ABC):
 
     @property
     async def info_table(self):
+        """Return a table describing the available parameters."""
         from concert.session.utils import get_default_table
 
         table = get_default_table(

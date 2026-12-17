@@ -4,6 +4,9 @@ import json
 import os
 import abc
 from abc import abstractmethod
+
+import tifffile
+
 from concert.coroutines.base import run_in_executor
 from concert.helpers import ImageWithMetadata
 
@@ -21,7 +24,7 @@ class FileSequenceReader(abc.ABC):
             file_prefix = os.path.join(file_prefix, '*' + ext)
         self._filenames = sorted(glob.glob(file_prefix))
         if not self._filenames:
-            raise SequenceReaderError("No files matching `{}' found".format(file_prefix))
+            raise SequenceReaderError(f"No files matching `{file_prefix}' found")
         self._lengths = {}
         self._file = None
         self._filename = None
@@ -33,6 +36,7 @@ class FileSequenceReader(abc.ABC):
         self.close()
 
     async def read_range(self, start=0, stop=None, step=1):
+        """Read range."""
         if stop is None:
             stop = self.num_images
         if stop > self.num_images:
@@ -46,6 +50,7 @@ class FileSequenceReader(abc.ABC):
 
     @property
     def num_images(self):
+        """Return the total number of available images."""
         num = 0
         for filename in self._filenames:
             num += self._get_num_images_in_file(filename)
@@ -53,6 +58,7 @@ class FileSequenceReader(abc.ABC):
         return num
 
     def read(self, index):
+        """Read the image at the requested index."""
         if index < 0:
             # Enables negative indexing
             index += self.num_images
@@ -77,6 +83,7 @@ class FileSequenceReader(abc.ABC):
             self._filename = filename
 
     def close(self):
+        """Close the reader or writer and release its resources."""
         if self._filename:
             self._close_real()
             self._file = None
@@ -92,12 +99,10 @@ class FileSequenceReader(abc.ABC):
     @abstractmethod
     def _open_real(self, filename):
         """Returns an open file."""
-        ...
 
     @abstractmethod
     def _close_real(self):
         """Closes the open file."""
-        ...
 
     @abstractmethod
     def _get_num_images_in_file_real(self):
@@ -109,16 +114,16 @@ class FileSequenceReader(abc.ABC):
 
 
 class TiffSequenceReader(FileSequenceReader):
+    """Read image sequences stored as TIFF files."""
     def __init__(self, file_prefix, ext='.tif'):
         self._metadata_file = None
-        super(TiffSequenceReader, self).__init__(file_prefix, ext=ext)
+        super().__init__(file_prefix, ext=ext)
 
     def _open_real(self, filename):
         metadata_file_name = os.path.splitext(filename)[0] + ".json"
         if os.path.exists(metadata_file_name):
             with open(metadata_file_name, 'r') as f:
                 self._json_metadata = json.load(f)
-        import tifffile
         return tifffile.TiffFile(filename)
 
     def _close_real(self):
@@ -143,4 +148,4 @@ class TiffSequenceReader(FileSequenceReader):
 
 
 class SequenceReaderError(Exception):
-    pass
+    """Raised when sequence reader fails."""

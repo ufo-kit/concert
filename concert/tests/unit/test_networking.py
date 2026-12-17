@@ -32,7 +32,7 @@ def setup_broadcaster():
 
 class TestZmq(TestCase):
     def setUp(self):
-        super(TestZmq, self).setUp()
+        super().setUp()
         self.context = zmq.asyncio.Context()
         self.sender = ZmqSender(endpoint=SERVER)
         self.receiver = ZmqReceiver(endpoint=CLIENT)

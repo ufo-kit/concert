@@ -5,7 +5,7 @@ from concert.tests import TestCase
 class TestAttenuatorBox(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestAttenuatorBox, self).asyncSetUp()
+        await super().asyncSetUp()
         self.attenuatorBox = await AttenuatorBox()
 
     def test_set_attenuator(self):

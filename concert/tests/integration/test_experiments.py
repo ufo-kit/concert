@@ -200,7 +200,7 @@ class TestAcquisition(TestCase):
 class TestExperimentBase(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestExperimentBase, self).asyncSetUp()
+        await super().asyncSetUp()
         self.acquired = 0
         self.root = ''
         self.walker = await DummyWalker(root=self.root)
@@ -231,7 +231,7 @@ class TestExperimentBase(TestCase):
 class TestExperiment(TestExperimentBase):
 
     async def asyncSetUp(self):
-        await super(TestExperiment, self).asyncSetUp()
+        await super().asyncSetUp()
         self.experiment = await Experiment(acquisitions=self.acquisitions, walker=self.walker, name_fmt=self.name_fmt)
         self.visit_checker = VisitChecker()
 

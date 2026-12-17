@@ -1,17 +1,20 @@
 """Motor Dummy."""
 import asyncio
 import logging
+
+import numpy as np
+
 from concert.base import HardLimitError, Quantity, Parameterizable
 from concert.coroutines.base import start
-from concert.quantities import q
 from concert.devices.motors import base
-import numpy as np
+from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
 MOVEMENT_TIME_STEPS = 0.01 * q.s
 
 
 class _PositionMixin(Parameterizable):
+    """Provide position and motion behavior for dummy motors."""
     async def __ainit__(self, **kwargs):
         self._position = 0 * q.mm
         self._moving = False
@@ -69,7 +72,7 @@ class _PositionMixin(Parameterizable):
     async def _get_state(self):
         if self._moving:
             return 'moving'
-        if self._position > self._lower_hard_limit and self._position < self._upper_hard_limit:
+        if self._lower_hard_limit < self._position < self._upper_hard_limit:
             return 'standby'
         return 'hard-limit'
 

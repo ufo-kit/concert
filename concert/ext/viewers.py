@@ -1,17 +1,27 @@
 """Opening images in external programs."""
 import abc
-import collections
-import multiprocessing as mp
-import numpy as np
-import os
-import time
+import asyncio
 import logging
+import os
+import signal
+import tempfile
+import time
 from abc import abstractmethod
+from collections.abc import Iterable
+import multiprocessing as mp
 from queue import Empty
+from subprocess import Popen
 from typing import Callable
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.animation import FuncAnimation
+
 from concert.base import Parameterizable, Parameter
 from concert.coroutines.base import background, run_in_executor
+from concert.networking.base import ZmqReceiver
 from concert.quantities import q
+from concert.storage import write_tiff
 
 
 LOG = logging.getLogger(__name__)
@@ -23,11 +33,6 @@ def _start_command(program, image):
     Create a tmp file for dumping the *image* and use *program*
     to open that image. Use *writer* for writing the iamge to the disk.
     """
-    import os
-    import tempfile
-    from subprocess import Popen
-    from concert.storage import write_tiff
-
     tmp_file = tempfile.mkstemp()[1]
     try:
         full_path = write_tiff(tmp_file, image)
@@ -43,24 +48,6 @@ def imagej(image, path="imagej"):
 
     Open *image* in ImageJ found by *path*.
     """
-    def start_command(program, image):
-        """
-        Create a tmp file for dumping the *image* and use *program*
-        to open that image. Use *writer* for writing the iamge to the disk.
-        """
-        import tempfile
-        from concert.storage import write_tiff
-        from subprocess import Popen
-
-        tmp_file = tempfile.mkstemp()[1]
-        try:
-            full_path = write_tiff(tmp_file, image)
-            with Popen([program, full_path]) as process:
-                process.wait()
-        finally:
-            os.remove(full_path)
-            LOG.debug('Temporary file removed')
-
     # Do not make a daemon process to make sure the interpreter waits for it to exit, i.e. the
     # *finally* will be called and temp file deleted.
     proc = _MP_CTX.Process(target=_start_command, args=(path, image), daemon=False)
@@ -143,10 +130,12 @@ class ViewerBase(Parameterizable):
         self._paused = False
 
     def subscribe(self, address):
+        """Subscribe to images from the given endpoint."""
         self._ensure_updater_runs()
         self._queue.put(('subscribe', address))
 
     def unsubscribe(self):
+        """Stop receiving images from the current endpoint."""
         if self._proc and self._proc.is_alive():
             self._queue.put(('unsubscribe', None))
 
@@ -165,12 +154,10 @@ class ViewerBase(Parameterizable):
     @abstractmethod
     def _show(self, item):
         """Implementation of pushing *item* to the display queue."""
-        ...
 
     @abstractmethod
     def _make_updater(self):
         """Updater factory method."""
-        ...
 
 
 class PyplotViewer(ViewerBase):
@@ -199,8 +186,10 @@ class PyplotViewer(ViewerBase):
     style = Parameter(help='Line style')
     autoscale = Parameter(help='Autoscale view')
 
-    async def __ainit__(self, *, style: str = "o", plot_kwargs: dict | None = None, autoscale: bool = True, title: str = "",
-                        force: bool = False, **kwargs):
+    async def __ainit__(
+        self, *, style: str = "o", plot_kwargs: dict | None = None,
+        autoscale: bool = True, title: str = "", force: bool = False, **kwargs
+    ):
         await super().__ainit__(force=force, title=title, **kwargs)
         self._autoscale = autoscale
         self._style = style
@@ -350,8 +339,11 @@ class PyplotImageViewer(ImageViewerBase):
 
     colormap = Parameter(help='Colormap')
 
-    async def __ainit__(self, *, imshow_kwargs: dict | None = None, fast: bool = True, limits: str = 'stream',
-                        downsampling: int = 1, title: str = "", show_refresh_rate: bool = False, force: bool = False, **kwargs):
+    async def __ainit__(
+        self, *, imshow_kwargs: dict | None = None, fast: bool = True,
+        limits: str = 'stream', downsampling: int = 1, title: str = "",
+        show_refresh_rate: bool = False, force: bool = False, **kwargs
+    ):
         await super().__ainit__(limits=limits, downsampling=downsampling, title=title,
                                 show_refresh_rate=show_refresh_rate, force=force, **kwargs)
         self._has_colorbar = not fast
@@ -402,19 +394,19 @@ class _ImageUpdaterBase(abc.ABC):
         }
 
     def subscribe(self, address):
-        import asyncio
-        from concert.networking.base import ZmqReceiver
+        """Subscribe to images from the given endpoint."""
         if not self._loop:
             self._loop = asyncio.get_event_loop()
         if self._receiver:
-            self.unsubscribe()
+            self.unsubscribe(None)
         self._receiver = ZmqReceiver(endpoint=address, reliable=False, rcvhwm=1)
 
     def recv_array(self):
+        """Receive and display the next available image."""
         available = self._loop.run_until_complete(self._receiver.is_message_available())
 
         if available:
-            meta, image = self._loop.run_until_complete(self._receiver.receive_image())
+            _, image = self._loop.run_until_complete(self._receiver.receive_image())
             if image is None:
                 # No actual image data available
                 available = False
@@ -424,6 +416,7 @@ class _ImageUpdaterBase(abc.ABC):
         return available
 
     def unsubscribe(self, arg):
+        """Stop receiving images from the current endpoint."""
         if self._receiver:
             self._receiver.close()
         self._receiver = None
@@ -502,6 +495,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
     def proces_image(self, image):
         """Process current *image* including window setup if it is a first image."""
         import pyqtgraph as pg
+
         first = False
 
         if not self.view:
@@ -535,6 +529,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         self.sync_image_and_clim()
 
     def sync_image_and_clim(self):
+        """Synchronize the image and color limits."""
         self.view.imageItem.setLevels(self.clim)
         # Synchronize histogram range and current image range drawn as lines
         self.view.imageItem.setImage(self.view.imageItem.image, autoLevels=False)
@@ -555,6 +550,7 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
             self.text = None
 
     def change_title(self, title):
+        """Update the displayed title."""
         self.title = title
         if self.view:
             self.view.view.setTitle(title)
@@ -575,7 +571,6 @@ class _PyQtGraphUpdater(_ImageUpdaterBase):
         """Start drawing."""
         import pyqtgraph as pg
         from pyqtgraph.Qt import QtCore
-        import signal
 
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
@@ -645,10 +640,7 @@ class _PyplotUpdaterBase(abc.ABC):
         and dispaly it. This method is executed in a separate process.
         """
         # This import *must* be here, otherwise it doesn't work on Linux
-        from matplotlib import pyplot as plt
-        from matplotlib.animation import FuncAnimation
         # KeyboardInterrupt is ignored in order not to keep hanging somewhere...
-        import signal
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
         figure = plt.figure()
@@ -686,7 +678,6 @@ class _PyplotUpdater(_PyplotUpdaterBase):
 
     def make_line(self):
         """Create the line based on current settings."""
-        from matplotlib import pyplot as plt
 
         self.line = plt.plot(self.data[0], self.data[1], self.style,
                              **self.plot_kwargs)[0]
@@ -715,7 +706,7 @@ class _PyplotUpdater(_PyplotUpdaterBase):
         y_item, y_units = get_magnitude_and_unit(data[1])
 
         first = len(self.data[0]) == 0
-        is_iterable = isinstance(x_item, collections.Iterable)
+        is_iterable = isinstance(x_item, Iterable)
         if is_iterable:
             self.data = [list(x_item), list(y_item)]
         else:
@@ -755,6 +746,7 @@ class _PyplotUpdater(_PyplotUpdaterBase):
             self.autoscale_view()
 
     def change_title(self, title):
+        """Update the displayed title."""
         self.title = title
         if self.line:
             self.line.axes.set_title(title)
@@ -816,7 +808,6 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
     @abstractmethod
     def make_image(self, image):
         """Setup everything and display *image* for the first time."""
-        ...
 
     def update_all(self, image):
         """Update everything which needs to be updated when new *image* arrives."""
@@ -848,7 +839,6 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
     @abstractmethod
     def update_colormap(self, colormap):
         """Update colormap."""
-        ...
 
     def reset(self, *args):
         """Reset state."""
@@ -896,7 +886,6 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
 
     def make_refresh_rate_text(self, animated=False):
         """Make text for showing the refresh rate."""
-        import matplotlib.pyplot as plt
 
         if self.text or not self.show_refresh_rate:
             return
@@ -920,6 +909,7 @@ class _PyplotImageUpdaterBase(_PyplotUpdaterBase, _ImageUpdaterBase):
         return lower_ratio > 0.1 or upper_ratio > 0.1
 
     def change_title(self, title):
+        """Update the displayed title."""
         self.title = title
         if self.mpl_image:
             self.mpl_image.axes.set_title(title)
@@ -977,7 +967,6 @@ class _PyplotImageUpdater(_PyplotImageUpdaterBase):
 
     def make_colorbar(self):
         """Make colorbar according to the current colormap."""
-        from matplotlib import pyplot as plt
 
         colormap = self.imshow_kwargs.get("cmap")
         shape = self.mpl_image.get_size()
@@ -986,7 +975,6 @@ class _PyplotImageUpdater(_PyplotImageUpdaterBase):
 
     def make_image(self, image):
         """Create an image with colorbar"""
-        from matplotlib import pyplot as plt
         self.mpl_image = plt.imshow(image, **self.imshow_kwargs)
         self.mpl_image.axes.set_title(self.title)
         self.make_refresh_rate_text(animated=False)
@@ -1013,7 +1001,6 @@ class _SimplePyplotImageUpdater(_PyplotImageUpdaterBase):
         the queue.
         """
         # KeyboardInterrupt is ignored in order not to keep hanging somewhere...
-        import signal
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
         while True:
@@ -1050,7 +1037,6 @@ class _SimplePyplotImageUpdater(_PyplotImageUpdaterBase):
 
     def make_image(self, image):
         """Create a new matplotlib image."""
-        import matplotlib.pyplot as plt
 
         self.mpl_image = self.axes.imshow(image, animated=True, **self.imshow_kwargs)
         if self.clim not in ['auto', 'stream']:
@@ -1094,7 +1080,6 @@ class _SimplePyplotImageUpdater(_PyplotImageUpdaterBase):
         self.fig.canvas.flush_events()
 
     def process_image(self, image):
-        import matplotlib.pyplot as plt
 
         if self.closed:
             # Start from scratch after close or first invocation

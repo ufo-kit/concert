@@ -1,25 +1,28 @@
+"""General-purpose helper classes and functions."""
+
 from __future__ import annotations
 
 import asyncio
 import copy
+import functools
+import inspect
+import logging
 import os
 import time
-import inspect
-import functools
-import logging
-import zmq
-import concert.config
 from dataclasses import dataclass, field
 from typing import Any
-from pint.errors import DimensionalityError
-from concert.quantities import q
 
 import numpy as np
+import zmq
+from pint.errors import DimensionalityError
+
+import concert.config
+from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
 
 
-class Bunch(object):
+class Bunch:
     """Encapsulate a list or dictionary to provide attribute-like access.
 
     Common use cases look like this::
@@ -87,19 +90,17 @@ def measure(func=None, return_result=False):
             elapsed = time.time() - start
 
             if return_result:
-                from concert.quantities import q
                 return (result, elapsed * q.s)
-            else:
-                print("`{}' took {}s".format(func.__name__, elapsed))
-                return result
+            print(f"`{func.__name__}' took {elapsed}s")
+            return result
 
         return wrapper
-    else:
-        return functools.partial(measure, return_result=return_result)
+    return functools.partial(measure, return_result=return_result)
 
 
-class _Structure(object):
+class _Structure:
 
+    """Validate arguments against an expected structure."""
     def __init__(self, func, e_args, f_args, f_defaults, e_keywords):
         self.func = func
         self.e_args = e_args
@@ -133,7 +134,6 @@ class _Structure(object):
 
     def _check_type_correctness(self, arg_name, expected, given):
         from concert.devices.base import Device
-        import inspect
         if expected is not None:
             if isinstance(expected, Numeric):
                 self._check_numeric(arg_name, expected, given)
@@ -141,28 +141,25 @@ class _Structure(object):
             elif inspect.isclass(expected):
                 if issubclass(expected, Device) and not isinstance(given, expected):
                     raise TypeError(
-                        'Sorry, argument "{}" expected to get {}, but got {}'.format(
-                            arg_name,
-                            expected.__name__,
-                            given.__class__.__name__))
+                        f'Sorry, argument "{arg_name}" expected to get {expected.__name__}, '
+                        f'but got {given.__class__.__name__}'
+                    )
 
     def _check_numeric(self, arg_name, expected, given):
         if (expected.units is not None) ^ hasattr(given, 'units'):
             raise TypeError(
-                'Sorry, argument "{}" expected to get value with unit {}, but got {}'.format(
-                    arg_name,
-                    expected.units,
-                    given))
+                f'Sorry, argument "{arg_name}" expected to get value with unit '
+                f'{expected.units}, but got {given}'
+            )
 
-        elif expected.units is not None:
+        if expected.units is not None:
             dim_units = expected.dimension * expected.units
             e_units = dim_units.to_base_units().units
             if not e_units == given.to_base_units().units:
                 raise TypeError(
-                    'Sorry, argument "{}" expected to get value with unit {}, but got {}'.format(
-                        arg_name,
-                        expected.units,
-                        given.units))
+                    f'Sorry, argument "{arg_name}" expected to get value with unit '
+                    f'{expected.units}, but got {given.units}'
+                )
 
         if hasattr(given, 'magnitude'):
             magnitude = given.magnitude
@@ -174,13 +171,12 @@ class _Structure(object):
             shape = len(magnitude)
         if not shape == expected.dimension:
             raise TypeError(
-                'Argument {} expected to get value with dimension {}, but got dimension {}'.format(
-                    arg_name,
-                    expected.dimension,
-                    shape))
+                f'Argument {arg_name} expected to get value with dimension '
+                f'{expected.dimension}, but got dimension {shape}'
+            )
 
 
-class expects(object):
+class expects:
     """
     Decorator which determines expected arguments for the function
     and also check correctness of given arguments. If input arguments differ from
@@ -217,7 +213,8 @@ class expects(object):
         return self.func
 
 
-class Numeric(object):
+class Numeric:
+    """Describe an expected numeric argument."""
     __name__ = "Numeric"
 
     def __init__(self, dimension, units=None):
@@ -299,18 +296,17 @@ def linspace(start, stop, num, endpoint=True):
 
 
 async def get_state_from_awaitable(awaitable) -> str:
+    """Return state from awaitable."""
     if awaitable is None:
         return 'standby'
     task = asyncio.ensure_future(awaitable)
     if not task.done():
         return 'running'
-    else:
-        if task.cancelled():
-            return 'cancelled'
-        elif task.exception():
-            return 'error'
-        else:
-            return 'standby'
+    if task.cancelled():
+        return 'cancelled'
+    if task.exception():
+        return 'error'
+    return 'standby'
 
 
 class ImageWithMetadata(np.ndarray):
@@ -367,9 +363,11 @@ class ImageWithMetadata(np.ndarray):
         return obj
 
     def convert(self):
+        """Convert the value to the configured representation."""
         return self._convert(True)
 
     def convert_back(self):
+        """Convert back."""
         return self._convert(False)
 
 
@@ -396,6 +394,7 @@ class PerformanceTracker:
         return self
 
     def lap(self, name=None, final=False):
+        """Record and return the elapsed time for a named lap."""
         duration = time.perf_counter() * q.s - self.start
 
         if final:
@@ -441,17 +440,17 @@ class CommData:
 
     @property
     def server_endpoint(self) -> str:
+        """Return the server-side endpoint URI."""
         if self.protocol == "ipc":
             return f"{self.protocol}://{self.host}"
-        else:
-            return f"{self.protocol}://*:{self.port}"
+        return f"{self.protocol}://*:{self.port}"
 
     @property
     def client_endpoint(self) -> str:
+        """Return the client-side endpoint URI."""
         if self.protocol == "ipc":
             return f"{self.protocol}://{self.host}"
-        else:
-            return f"{self.protocol}://{self.host}:{self.port}"
+        return f"{self.protocol}://{self.host}:{self.port}"
 
     def __eq__(self, other: CommData) -> bool:
         for key, value in self.__dict__.items():
@@ -467,6 +466,7 @@ class CommData:
 
 
 def get_basename(filename):
+    """Return basename."""
     if filename.endswith(os.sep):
         filename = filename[:-1]
 

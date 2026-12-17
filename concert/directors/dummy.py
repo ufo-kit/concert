@@ -1,3 +1,5 @@
+"""Dummy experiment director implementations."""
+
 import logging
 from concert.directors.base import FixedIterationDirector
 
@@ -20,4 +22,4 @@ class Director(FixedIterationDirector):
         return self._num_iterations
 
     async def _prepare_run(self, iteration: int):
-        self.log.info(f"Preparing iteration {iteration}.")
+        self.log.info("Preparing iteration %s.", iteration)

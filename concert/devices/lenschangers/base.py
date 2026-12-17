@@ -26,4 +26,3 @@ class LensChanger(Device):
 
 class LensChangerError(Exception):
     ''' LensChanger related error'''
-    pass

@@ -49,7 +49,7 @@ class Signal(Device):
 
     @abstractmethod
     async def _on(self):
-        ...
+        """Switch the output port on."""
 
     @abstractmethod
     async def _off(self):
@@ -74,7 +74,7 @@ class IO(Device):
     def _check(self, port):
         """Check if *port* is a part of the device."""
         if port not in self._ports:
-            raise IODeviceError("Port `{}' not found".format(port))
+            raise IODeviceError(f"Port `{port}' not found")
 
     @background
     async def read_port(self, port):
@@ -91,16 +91,12 @@ class IO(Device):
     @abstractmethod
     async def _read_port(self, port):
         """Implementation of reading a *port* from the device."""
-        ...
 
     @abstractmethod
     async def _write_port(self, port, value):
         """Implementation of writing a *value* to a *port* on the device."""
-        ...
 
 
 class IODeviceError(Exception):
 
     """Specific exception thrown by IO devices."""
-
-    pass

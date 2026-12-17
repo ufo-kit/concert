@@ -1,3 +1,5 @@
+"""Asynchronous filters for processing data streams."""
+
 import logging
 import time
 import numpy as np
@@ -103,7 +105,7 @@ async def stall(producer, per_shot=10, flush_at=None):
         i += 1
 
 
-class Timer(object):
+class Timer:
 
     """
     Timer object measures execution times of coroutine-based workflows. It measures the time from

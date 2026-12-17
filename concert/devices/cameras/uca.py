@@ -4,14 +4,16 @@ Cameras supported by the libuca library.
 import asyncio
 import functools
 import logging
-import numpy as np
 import struct
 import weakref
-from concert.coroutines.base import run_in_executor
-from concert.quantities import q
+
+import numpy as np
+
 from concert.base import Parameter, Quantity
-from concert.helpers import Bunch, CommData
+from concert.coroutines.base import run_in_executor
 from concert.devices.cameras import base
+from concert.helpers import Bunch, CommData
+from concert.quantities import q
 
 
 LOG = logging.getLogger(__name__)
@@ -54,11 +56,12 @@ def _translate_gerror(func):
 
 
 class Camera(base.Camera):
-    _manager = None
     """libuca-based camera.
 
     All properties that are exported by the underlying camera are also visible.
     """
+
+    _manager = None
 
     concert_cached_recording_state = Parameter(
         help="If True, concert caches `recording' state to speed up grab()"
@@ -90,7 +93,7 @@ class Camera(base.Camera):
         except GLib.GError as ge:
             raise base.CameraError(str(ge))
         except Exception:
-            raise base.CameraError("`{0}' is not a valid camera".format(name))
+            raise base.CameraError(f"`{name}' is not a valid camera")
 
         units = {
             Uca.Unit.METER: q.m,
@@ -110,8 +113,7 @@ class Camera(base.Camera):
 
             uca_unit = self.uca.get_unit(prop.name)
 
-            if uca_unit in units:
-                unit = units[uca_unit]
+            unit = units.get(uca_unit)
 
             if prop.flags & GObject.ParamFlags.READABLE:
                 getter = _new_getter_wrapper(prop.name, unit)
@@ -129,8 +131,8 @@ class Camera(base.Camera):
         if parameters:
             self.install_parameters(parameters)
 
-        class _Dummy(object):
-            pass
+        class _Dummy:
+            """Provide a minimal stand-in for a libuca camera."""
 
         setattr(self.uca, 'enum_values', _Dummy())
 
@@ -222,9 +224,11 @@ class Camera(base.Camera):
                               np.uint8)
 
     async def _get_concert_cached_recording_state(self):
+        """Return concert cached recording state."""
         return self._concert_cached_recording_state
 
     async def _set_concert_cached_recording_state(self, value):
+        """Set concert cached recording state."""
         self._concert_cached_recording_state = value
 
     async def _get_state(self):
@@ -244,10 +248,9 @@ class Camera(base.Camera):
     async def _get_real_state(self):
         if self.uca.props.is_recording:
             return 'recording'
-        elif self.uca.props.is_readout:
+        if self.uca.props.is_readout:
             return 'readout'
-        else:
-            return 'standby'
+        return 'standby'
 
 
 class RemoteNetCamera(Camera):
@@ -317,7 +320,7 @@ def _construct_ucad_error(message):
             f"Invalid reply from ucad: expected {reply_size} bytes, got {len(message)}"
         )
 
-    msg_type, occurred, domain, code, message = struct.unpack(reply_format, message)
+    _, occurred, _, _, message = struct.unpack(reply_format, message)
     if occurred:
         raise UcaNetError(message.decode().strip('\x00'))
 

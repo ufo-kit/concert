@@ -1,3 +1,5 @@
+"""UFO-based image processing and reconstruction support."""
+
 import asyncio
 import copy
 import logging
@@ -33,7 +35,7 @@ from concert.imageprocessing import filter_low_frequencies
 LOG = logging.getLogger(__name__)
 
 
-class PluginManager(object):
+class PluginManager:
 
     """Plugin manager that initializes new tasks."""
 
@@ -49,7 +51,7 @@ class PluginManager(object):
         return task
 
 
-class InjectProcess(object):
+class InjectProcess:
 
     """Process to inject NumPy data into a UFO processing graph.
 
@@ -145,8 +147,7 @@ class InjectProcess(object):
             if not node:
                 if len(self.input_tasks) > 1:
                     raise ValueError('input_node cannot be None for graphs with more inputs')
-                else:
-                    node = list(self.input_tasks.keys())[0]
+                node = list(self.input_tasks.keys())[0]
             if self.ufo_buffers[node][index] is None:
                 # reverse shape from rows, cols to x, y
                 self.ufo_buffers[node][index] = Ufo.Buffer.new_with_size(array.shape[::-1], None)
@@ -231,7 +232,7 @@ class FlatCorrect(InjectProcess):
             first = False
 
 
-class GeneralBackprojectArgs(object):
+class GeneralBackprojectArgs:
 
     """Data class holding arguments for tofu."""
 
@@ -273,27 +274,29 @@ class GeneralBackprojectArgs(object):
 
 
 class LocalGeneralBackprojectArgs(GeneralBackprojectArgs):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    """Provide local access to backprojection arguments."""
 
     async def set_reco_arg(self, arg, value):
+        """Set a reconstruction argument."""
         if arg in ["slice_metrics", "z_parameters"]:
             raise AttributeError(f"`{arg}' cannot be set")
         if arg == "slice_metric":
             if value not in self.slice_metrics:
-                raise GeneralBackprojectArgsError("Metric '{}' not known".format(value))
+                raise GeneralBackprojectArgsError(f"Metric '{value}' not known")
         elif arg == "z_parameter":
             if value not in self.z_parameters:
-                raise GeneralBackprojectArgsError("Unknown z parameter '{}'".format(value))
+                raise GeneralBackprojectArgsError(f"Unknown z parameter '{value}'")
         if not hasattr(self, arg):
             raise AttributeError(f"LocalGeneralBackprojectArgs do not have attribute `{arg}'")
         setattr(self, arg, value)
 
     async def get_reco_arg(self, arg):
+        """Return a reconstruction argument."""
         return getattr(self, arg)
 
     async def get_parameters(self):
-        return tuple([(key, self.parameters[key]["help"]) for key in self.parameters])
+        """Return reconstruction parameter names and descriptions."""
+        return tuple((key, self.parameters[key]["help"]) for key in self.parameters)
 
 
 class GeneralBackproject(InjectProcess):
@@ -335,8 +338,7 @@ class GeneralBackproject(InjectProcess):
         gpu = scheduler.get_resources().get_gpu_nodes()[gpu_index]
 
         self.args = copy.deepcopy(args)
-        x_region, y_region, z_region = get_reconstruction_regions(self.args, store=True,
-                                                                  dtype=float)
+        x_region, y_region, _ = get_reconstruction_regions(self.args, store=True, dtype=float)
         set_projection_filter_scale(self.args)
         if region is not None:
             self.args.region = region
@@ -415,15 +417,18 @@ class GeneralBackproject(InjectProcess):
 
     @background
     async def average_darks(self, producer):
+        """Average and store incoming dark frames."""
         await self._average(producer, self.dark_avg)
         self._darks_averaged = True
 
     @background
     async def average_flats(self, producer):
+        """Average and store incoming flat frames."""
         await self._average(producer, self.flat_avg)
         self._flats_averaged = True
 
     def abort(self):
+        """Abort reconstruction and release scheduler resources."""
         LOG.debug("Aborting GeneralBackproject's scheduler")
         self.stop()
         self.sched.abort()
@@ -454,9 +459,9 @@ class GeneralBackproject(InjectProcess):
 
         self._generating = False
         i = 0
+        st = time.perf_counter()
         async for projection in producer:
             if i == 0:
-                st = time.perf_counter()
                 if not self._started:
                     self.start()
                 if self.do_normalization:
@@ -565,7 +570,7 @@ class GeneralBackprojectManager(Parameterizable):
             self._regions = self.regions
         offset = 0
         for batch in self._regions:
-            for i, region in batch:
+            for _, region in batch:
                 if len(self._resources) < len(batch):
                     self._resources.append(Ufo.Resources())
                 offset += len(np.arange(*region))
@@ -581,7 +586,9 @@ class GeneralBackprojectManager(Parameterizable):
         """Produce projections for backprojectors."""
         for i in range(self.args.number):
             async with self._producer_condition:
-                await self._producer_condition.wait_for(lambda: self._num_received_projections > i)
+                await self._producer_condition.wait_for(
+                    lambda index=i: self._num_received_projections > index
+                )
             yield self.projections[i]
             self._num_processed_projections = i + 1
         LOG.debug(
@@ -698,10 +705,10 @@ class GeneralBackprojectManager(Parameterizable):
             # first slice offset
             offset = 0
             for i in range(batch_index):
-                for j, region in self._regions[i]:
+                for _, region in self._regions[i]:
                     offset += len(np.arange(*region))
             batch = self._regions[batch_index]
-            offset += sum([len(np.arange(*reg)) for j, reg in batch[:region_index]])
+            offset += sum(len(np.arange(*reg)) for _, reg in batch[:region_index])
 
             gpu_index, region = self._regions[batch_index][region_index]
             bp = GeneralBackproject(self.args,
@@ -745,9 +752,9 @@ class GeneralBackprojectManager(Parameterizable):
         LOG.debug('Reconstructing %d batches: %s', len(self._regions), self._regions)
         try:
             self._state_value = 'running'
-            for batch_index in range(len(self._regions)):
+            for batch_index, batch in enumerate(self._regions):
                 coros = []
-                for region_index in range(len(self._regions[batch_index])):
+                for region_index in range(len(batch)):
                     coros.append(start_one(batch_index, region_index))
                 await asyncio.gather(*coros)
         finally:
@@ -879,12 +886,12 @@ class InjectProcessError(Exception):
 
 
 class GeneralBackprojectManagerError(Exception):
-    pass
+    """Raised when general backproject manager fails."""
 
 
 class GeneralBackprojectError(InjectProcessError):
-    pass
+    """Raised when general backproject fails."""
 
 
 class GeneralBackprojectArgsError(Exception):
-    pass
+    """Raised for invalid backprojection arguments."""

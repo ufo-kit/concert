@@ -26,7 +26,7 @@ class PhotoDiode(DummyPhotoDiode):
 class TestDummyMonochromator(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestDummyMonochromator, self).asyncSetUp()
+        await super().asyncSetUp()
         self.mono = await DummyMonochromator()
         self.energy = 25 * q.keV
         self.wavelength = 0.1 * q.nm

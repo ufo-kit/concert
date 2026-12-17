@@ -27,7 +27,7 @@ class OffsetContinuousLinearMotor(ContinuousLinearMotor):
 class TestMotor(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestMotor, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await LinearMotor()
 
     def test_set_position(self):
@@ -50,7 +50,7 @@ class TestMotor(TestCase):
 class TestContinuousLinearMotor(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestContinuousLinearMotor, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await ContinuousLinearMotor()
 
     def test_set_position(self):
@@ -110,7 +110,7 @@ class TestContinuousLinearMotor(TestCase):
 class TestRotationMotor(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestRotationMotor, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await RotationMotor()
 
     def test_set_position(self):
@@ -131,7 +131,7 @@ class TestRotationMotor(TestCase):
 class TestContinuousRotationMotor(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestContinuousRotationMotor, self).asyncSetUp()
+        await super().asyncSetUp()
         self.motor = await ContinuousRotationMotor()
 
     def test_set_position(self):

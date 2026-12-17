@@ -1,20 +1,23 @@
 """Connection protocols for network communication."""
 import abc
-from abc import abstractmethod
 import asyncio
 import logging
-import numpy as np
 import time
+from abc import abstractmethod
+
+import numpy as np
 import zmq
 import zmq.asyncio
-from concert.quantities import q
+from IPython.core.async_helpers import get_asyncio_loop
+
 from concert.config import AIODEBUG, PERFDEBUG
 from concert.helpers import ImageWithMetadata
+from concert.quantities import q
 
 LOG = logging.getLogger(__name__)
 
 
-class SocketConnection(object):
+class SocketConnection:
 
     """A two-way socket connection. *return_sequence* is a string appended
     after every command indicating the end of it, the default value
@@ -55,7 +58,7 @@ class SocketConnection(object):
         if not self._reader:
             await self.connect()
 
-        LOG.debug('Sending {0}'.format(data))
+        LOG.debug('Sending %s', data)
         data += self.return_sequence
         self._writer.write(data.encode('ascii'))
         await self._writer.drain()
@@ -72,7 +75,7 @@ class SocketConnection(object):
         if result.endswith(self.return_sequence):
             # Strip the command-ending character
             result = result.rstrip(self.return_sequence)
-        LOG.debug('Received {0}'.format(result))
+        LOG.debug('Received %s', result)
         return result
 
     async def execute(self, data, num=1024):
@@ -93,18 +96,14 @@ def get_tango_device(uri, peer=None, timeout=10 * q.s):
     general timeout. It is converted to milliseconds, converted to integer and then the tango
     device's `set_timout_millis` is called with the converted integer value.
     """
-    import IPython
     import tango
 
     if peer is not None:
         uri = f"{peer}/{uri}"
 
-    executor = None
-    if IPython.version_info >= (8, 0):
-        from IPython.core.async_helpers import get_asyncio_loop
-        ipython_loop = get_asyncio_loop()
-        from tango import asyncio_executor
-        executor = asyncio_executor.AsyncioExecutor(loop=ipython_loop)
+    ipython_loop = get_asyncio_loop()
+    from tango import asyncio_executor
+    executor = asyncio_executor.AsyncioExecutor(loop=ipython_loop)
 
     device = tango.DeviceProxy(
         uri, green_mode=tango.GreenMode.Asyncio, asyncio_executor=executor
@@ -118,16 +117,15 @@ def zmq_create_image_metadata(image):
     """Create metadata needed for sending *image* over zmq."""
     if image is None:
         return {'end': True}
-    else:
-        result = image.metadata if isinstance(image, ImageWithMetadata) else {}
-        result.update(
-            {
-                'dtype': str(image.dtype),
-                'shape': image.shape,
-            }
-        )
+    result = image.metadata if isinstance(image, ImageWithMetadata) else {}
+    result.update(
+        {
+            'dtype': str(image.dtype),
+            'shape': image.shape,
+        }
+    )
 
-        return result
+    return result
 
 
 async def zmq_receive_image(socket):
@@ -141,13 +139,6 @@ async def zmq_receive_image(socket):
 
     msg = await socket.recv(copy=False)
     array = np.frombuffer(msg, dtype=metadata['dtype']).reshape(metadata['shape'])
-
-    mirror = False
-    rotate = 0
-    if 'mirror' in metadata:
-        mirror = metadata['mirror']
-    if 'rotate' in metadata:
-        rotate = metadata['rotate']
 
     array = ImageWithMetadata(array, metadata=metadata).convert()
 
@@ -181,6 +172,7 @@ async def zmq_send_image(socket, image, metadata=None):
 
 
 def zmq_setup_sending_socket(context, endpoint, reliable, sndhwm):
+    """Configure a ZeroMQ socket for sending images."""
     if sndhwm is not None and sndhwm < 0:
         raise ValueError("sndhwm must be greater than 0")
     socket = context.socket(zmq.PUSH if reliable else zmq.PUB)
@@ -258,7 +250,6 @@ class ZmqBase(abc.ABC):
     @abstractmethod
     def _setup_socket(self):
         """Create and connect zmq socket, implementation-specific."""
-        ...
 
 
 class ZmqSender(ZmqBase):
@@ -330,8 +321,7 @@ class ZmqSender(ZmqBase):
             if await self.is_consumer_available():
                 await zmq_send_image(self._socket, image)
                 break
-            else:
-                num_tries += 1
+            num_tries += 1
 
             if timeout and time.perf_counter() - st > timeout:
                 raise TimeoutError("Sending timeout exceeded")
@@ -412,17 +402,15 @@ class ZmqReceiver(ZmqBase):
             if await self.is_message_available():
                 # There is something to consume
                 return await zmq_receive_image(self._socket)
-            elif self._request_stop:
+            if self._request_stop:
                 return (None, None)
-            else:
-                num_tries += 1
+            num_tries += 1
             if timeout and time.perf_counter() - st > timeout:
                 raise TimeoutError("Receiving timeout exceeded")
 
     async def subscribe(self, return_metadata=False):
         """Receive images."""
         i = 0
-        finished = False
 
         try:
             while True:
@@ -437,9 +425,8 @@ class ZmqReceiver(ZmqBase):
                     )
                     self._request_stop = False
                     break
-                else:
-                    LOG.log(PERFDEBUG, 'i=%d', i + 1)
-                    yield (metadata, image) if return_metadata else image
+                LOG.log(PERFDEBUG, 'i=%d', i + 1)
+                yield (metadata, image) if return_metadata else image
                 i += 1
         except BaseException as e:
             LOG.debug(
@@ -582,7 +569,6 @@ def is_zmq_endpoint_local(endpoint):
 
 class BroadcastError(Exception):
     """ZmqBroadcaster-related exceptions."""
-    pass
 
 
 class NetworkingError(Exception):

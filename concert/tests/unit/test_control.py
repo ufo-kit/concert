@@ -9,7 +9,7 @@ class VisitorLoop(ClosedLoop):
     """
 
     def __init__(self):
-        super(VisitorLoop, self).__init__()
+        super().__init__()
         self.initialized = False
         self.measured = False
         self.compared = False

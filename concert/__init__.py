@@ -1,4 +1,6 @@
 """__init__.py"""
+import warnings
+
 __version__ = '0.34.0dev'
 
 
@@ -16,12 +18,11 @@ def require(version):
     higher than the installed version, a RuntimeError is raised.
     """
     def get_triple(v):
-        return tuple([int(x) for x in get_canonical_version(v).split('.')])
+        return tuple(int(x) for x in get_canonical_version(v).split('.'))
 
     current_triple = get_triple(__version__)
     required_triple = get_triple(version)
 
     if current_triple < required_triple:
-        import warnings
         msg = "Concert {} is required but only version {} is installed"
         warnings.warn(msg.format(version, __version__), RuntimeWarning)

@@ -1,3 +1,5 @@
+"""Directors for executing parameter scans."""
+
 import asyncio
 from concert.quantities import q
 from concert.helpers import arange
