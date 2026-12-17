@@ -61,6 +61,13 @@ Devices
 .. autoclass:: concert.devices.dummy.DeviceWithClassGetter
 
 .. autoclass:: concert.devices.dummy.DeviceWithSetterInConstructor
+Signals
+-------
+
+.. automodule:: concert.signals
+    :members:
+
+
 Asynchronous execution
 ----------------------
 

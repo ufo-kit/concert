@@ -416,6 +416,24 @@ useful for invoking mechanisms beyond concert, e.g. updating the limits in a
 Tango database. The limits can be locked in a similar way to parameter locking.
 
 
+Signals
+~~~~~~~
+
+Parameters expose Qt-like signals implemented in :mod:`concert.signals`. Values emit a
+``value_set`` signal after they have been set, and quantities additionally emit
+``lower_limit_changed`` and ``upper_limit_changed`` when a user-defined limit
+changes as well as ``limits_locked`` and ``limits_unlocked`` when the limits are
+locked or unlocked. Signals are only emitted after successful operations. See
+:ref:`parameter-signals` for an overview and usage examples.
+
+Signals are provided by :mod:`concert.signals` and declared by decorating a
+placeholder method with ``@signal``. They are emitted with ``signal.emit(...)``.
+Synchronous listeners are called directly, while coroutine listeners and
+listeners returning an awaitable are scheduled on the running event loop and
+kept alive until completion. Bound receivers are referenced weakly by default;
+pass ``weak=False`` to keep the receiver alive with the connection.
+
+
 Acquisitions
 ============
 
