@@ -132,6 +132,19 @@ class TestSignalClass(TestCase):
         emitter.changed.emit(1)
         self.assertEqual(list(receiver), [])
 
+    def test_disconnect_explicit_receiver_with_other_bound_listener(self):
+        emitter = _Emitter()
+        receiver = _Receiver()
+        listener_owner = _Receiver()
+        emitter.changed.connect(receiver, listener_owner.on_value)
+        emitter.changed.emit(1)
+        self.assertEqual(listener_owner.values, [1])
+
+        self.assertEqual(
+            emitter.changed.disconnect(receiver, listener_owner.on_value), 1)
+        emitter.changed.emit(2)
+        self.assertEqual(listener_owner.values, [1])
+
     def test_strong_receiver_connection(self):
         emitter = _Emitter()
         receiver = _Receiver()

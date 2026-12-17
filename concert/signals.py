@@ -75,7 +75,7 @@ class _Connection:
         return self._listener
 
     def listener_matches(self, listener, func):
-        if func is not None:
+        if func is not None and self._func is not None:
             return self._func == func
         if self._func is not None and self._func == listener:
             return True
