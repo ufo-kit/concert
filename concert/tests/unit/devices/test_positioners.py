@@ -1,122 +1,186 @@
+import asyncio
+
 import numpy as np
-from concert.tests import TestCase, assert_almost_equal
+
+from concert.base import LockError, Quantity, SoftLimitError, UnitError
 from concert.quantities import q
-from concert.devices.motors.dummy import LinearMotor
-from concert.devices.positioners.base import PositionerError, Axis
+from concert.tests import TestCase, assert_almost_equal
+from concert.devices.motors.dummy import LinearMotor, RotationMotor
+from concert.devices.positioners.base import (
+    MovementError,
+    Positioner as BasePositioner,
+    PositionerError,
+)
 from concert.devices.positioners.dummy import Positioner, ImagingPositioner
+from concert.devices.positioners.motor import MotorDof, MotorPositioner
 
 
-ORIGIN = (0.0, 0.0, 0.0) * q.mm
-ROT_ORIGIN = (0.0, 0.0, 0.0) * q.rad
+ORIGIN = {
+    'x': 0.0 * q.mm,
+    'y': 0.0 * q.mm,
+    'z': 0.0 * q.mm,
+    'rx': 0.0 * q.deg,
+    'ry': 0.0 * q.deg,
+    'rz': 0.0 * q.deg,
+}
 
 
-class TestAxis(TestCase):
+class DeclaredPositioner(BasePositioner):
+    """Positioner that declares its DOFs as class-level quantities."""
+
+    x = Quantity(q.mm)
+    y = Quantity(q.mm, lower=-3 * q.mm, upper=3 * q.mm)
+    z = Quantity(q.mm)
+    rx = Quantity(q.deg)
+    ry = Quantity(q.deg)
+    rz = Quantity(q.deg)
+
+    async def __ainit__(self, **kwargs):
+        await super().__ainit__(**kwargs)
+        self._positions = {
+            name: 0 * spec.unit for name, spec in self._dof_specs.items()
+        }
+        self._targets = dict(self._positions)
+
+    async def _get_dof_position(self, dof):
+        return self._positions[dof]
+
+    async def _get_dof_target(self, dof):
+        return self._targets[dof]
+
+    async def _write_target(self, dof, value):
+        self._targets[dof] = value
+
+    async def _move_to_target(self):
+        self._positions = dict(self._targets)
+
+
+class TestPositionerBase(TestCase):
 
     async def asyncSetUp(self):
-        await super(TestAxis, self).asyncSetUp()
-        self.motor = await LinearMotor()
-        await self.motor.set_position(0 * q.mm)
-
-    async def test_positive_direction(self):
-        # Test positive direction
-        axis = await Axis(coordinate='x', motor=self.motor, direction=1)
-        await axis.set_position(1 * q.mm)
-        assert_almost_equal(await self.motor.get_position(), await axis.get_position())
-
-    async def test_negative_direction(self):
-        # Test positive direction
-        axis = await Axis(coordinate='x', motor=self.motor, direction=-1)
-        await axis.set_position(-1 * q.mm)
-        assert_almost_equal(await self.motor.get_position(), - (await axis.get_position()))
-
-
-class TestPositioners(TestCase):
-
-    async def asyncSetUp(self):
-        await super(TestPositioners, self).asyncSetUp()
+        await super(TestPositionerBase, self).asyncSetUp()
         self.positioner = await Positioner()
-        await self.positioner.set_position(ORIGIN)
-        await self.positioner.set_orientation(ROT_ORIGIN)
+        await self.positioner.move_absolute(**ORIGIN)
 
-    async def test_position(self):
-        position = (1.0, 2.0, 3.0) * q.um
-        await self.positioner.set_position(position)
-        assert_almost_equal(position, await self.positioner.get_position())
+    async def test_abstract(self):
+        with self.assertRaises(TypeError):
+            await BasePositioner()
 
-        # Test non-existent axis
-        del self.positioner.translators['x']
+    async def test_default_dofs(self):
+        assert self.positioner.dof_names == ('x', 'y', 'z', 'rx', 'ry', 'rz')
+        position = await self.positioner.get_position_as_dict()
+        assert position == ORIGIN
+        assert await self.positioner.get_target_as_dict() == ORIGIN
+
+    async def test_arbitrary_dofs(self):
+        positioner = await Positioner(dofs={'u': q.mm, 'theta': q.deg})
+        assert positioner.dof_names == ('u', 'theta')
+        await positioner.move_absolute(u=2 * q.mm, theta=90 * q.deg)
+        position = await positioner.get_position_as_dict()
+        assert_almost_equal(position['u'], 2 * q.mm)
+        assert_almost_equal(position['theta'], 90 * q.deg)
+        assert await positioner.get_target_as_dict() == position
+
+    async def test_move_absolute(self):
+        position = {
+            'x': 1.0 * q.mm,
+            'y': 2.0 * q.mm,
+            'z': 3.0 * q.mm,
+            'rx': 10.0 * q.deg,
+            'ry': 20.0 * q.deg,
+            'rz': 30.0 * q.deg,
+        }
+        await self.positioner.move_absolute(**position)
+        measured = await self.positioner.get_position_as_dict()
+        for dof, value in position.items():
+            assert_almost_equal(measured[dof], value)
+        assert await self.positioner.get_target_as_dict() == measured
+
+    async def test_move_absolute_partial(self):
+        await self.positioner.move_absolute(x=1 * q.mm, rz=5 * q.deg)
+        position = await self.positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 1 * q.mm)
+        assert_almost_equal(position['y'], 0 * q.mm)
+        assert_almost_equal(position['rz'], 5 * q.deg)
+
+    async def test_units_are_converted(self):
+        await self.positioner.move_absolute(x=1 * q.m, rx=np.pi * q.rad)
+        position = await self.positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 1000 * q.mm)
+        assert_almost_equal(position['rx'], 180 * q.deg)
+
+    async def test_move_relative(self):
+        await self.positioner.move_absolute(x=1 * q.mm, rz=5 * q.deg)
+        await self.positioner.move_relative(x=2 * q.mm, y=3 * q.mm, rz=-2 * q.deg)
+        position = await self.positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 3 * q.mm)
+        assert_almost_equal(position['y'], 3 * q.mm)
+        assert_almost_equal(position['rz'], 3 * q.deg)
+        # Unspecified DOFs remain untouched.
+        assert_almost_equal(position['z'], 0 * q.mm)
+
+    async def test_set_get_individual_dof(self):
+        await self.positioner.set_x(4 * q.mm)
+        await self.positioner.set_rz(45 * q.deg)
+        assert_almost_equal(await self.positioner.get_x(), 4 * q.mm)
+        assert_almost_equal(await self.positioner.get_rz(), 45 * q.deg)
+        assert_almost_equal(await self.positioner.get_target_x(), 4 * q.mm)
+        assert_almost_equal(await self.positioner.get_target_rz(), 45 * q.deg)
+
+    async def test_move_to_position_alias(self):
+        await self.positioner.move_to_position(y=2 * q.mm)
+        assert_almost_equal(await self.positioner.get_y(), 2 * q.mm)
+
+    async def test_unknown_dof(self):
         with self.assertRaises(PositionerError):
-            await self.positioner.set_position(position)
-
-        # The remaining axes must work
-        position = (0.0, 1.0, 2.0) * q.mm
-        await self.positioner.set_position(position)
-        assert_almost_equal(position[1:], (await self.positioner.get_position())[1:])
-
-        # Also nan must work
-        position = (np.nan, 1.0, 2.0) * q.mm
-        await self.positioner.set_position(position)
-        assert_almost_equal(position[1:], (await self.positioner.get_position())[1:])
-
-        # Also 0 in the place of no axis must work
-        await self.positioner.set_position((0.0, 1.0, 2.0) * q.mm)
-        assert_almost_equal(position[1:], (await self.positioner.get_position())[1:])
-
-    async def test_orientation(self):
-        orientation = (1.0, 2.0, 3.0) * q.rad
-        await self.positioner.set_orientation(orientation)
-        assert_almost_equal(orientation, await self.positioner.get_orientation())
-
-        # Degrees must be accepted
-        await self.positioner.set_orientation((2.0, 3.0, 4.0) * q.deg)
-
-        # Test non-existent axis
-        del self.positioner.rotators['x']
+            await self.positioner.move_absolute(foo=1 * q.mm)
         with self.assertRaises(PositionerError):
-            await self.positioner.set_orientation(orientation)
+            await self.positioner.move_relative(foo=1 * q.mm)
 
-        # Also nan must work
-        orientation = (np.nan, 1.0, 2.0) * q.rad
-        await self.positioner.set_orientation(orientation)
-        # assert_almost_equal(orientation[1:], self.positioner.orientation[1:])
+    async def test_incompatible_unit(self):
+        with self.assertRaises(UnitError):
+            await self.positioner.move_absolute(x=1 * q.deg)
+        with self.assertRaises(UnitError):
+            await self.positioner.move_relative(rx=1 * q.mm)
 
-        # Also 0 in the place of no axis must work
-        await self.positioner.set_orientation((0.0, 1.0, 2.0) * q.rad)
-        # assert_almost_equal(orientation[1:], self.positioner.orientation[1:])
+    async def test_limits(self):
+        positioner = await Positioner(dofs={
+            'a': {'unit': q.mm, 'lower': -1 * q.mm, 'upper': 1 * q.mm}
+        })
+        await positioner.move_absolute(a=1 * q.mm)
+        with self.assertRaises(SoftLimitError):
+            await positioner.move_absolute(a=2 * q.mm)
+        with self.assertRaises(SoftLimitError):
+            await positioner.set_a(2 * q.mm)
+        # Invalid relative move is rejected as a whole.
+        with self.assertRaises(SoftLimitError):
+            await positioner.move_relative(a=1 * q.mm)
+        assert_almost_equal(await positioner.get_a(), 1 * q.mm)
 
-    async def test_move(self):
-        position = (1.0, 2.0, 3.0) * q.mm
-        await self.positioner.move(position)
-        assert_almost_equal(position, await self.positioner.get_position())
+    async def test_locked_parameter(self):
+        self.positioner['x'].lock()
+        try:
+            with self.assertRaises(LockError):
+                await self.positioner.move_absolute(x=1 * q.mm)
+            with self.assertRaises(LockError):
+                await self.positioner.move_relative(x=1 * q.mm)
+            with self.assertRaises(LockError):
+                await self.positioner.set_x(1 * q.mm)
+        finally:
+            self.positioner['x'].unlock()
 
-    async def test_rotate(self):
-        orientation = (1.0, 2.0, 3.0) * q.rad
-        await self.positioner.rotate(orientation)
-        assert_almost_equal(orientation, await self.positioner.get_orientation())
+    async def test_declared_quantity_dofs(self):
+        positioner = await DeclaredPositioner()
+        assert positioner.dof_names == ('x', 'y', 'z', 'rx', 'ry', 'rz')
+        await positioner.move_absolute(x=1 * q.mm, y=2 * q.mm)
+        position = await positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 1 * q.mm)
+        assert_almost_equal(position['y'], 2 * q.mm)
+        with self.assertRaises(SoftLimitError):
+            await positioner.move_absolute(y=4 * q.mm)
 
-    async def test_right(self):
-        await self.positioner.right(1 * q.mm)
-        assert_almost_equal((1.0, 0.0, 0.0) * q.mm, await self.positioner.get_position())
-
-    async def test_left(self):
-        await self.positioner.left(1 * q.mm)
-        assert_almost_equal((-1.0, 0.0, 0.0) * q.mm, await self.positioner.get_position())
-
-    async def test_up(self):
-        await self.positioner.up(1 * q.mm)
-        assert_almost_equal((0.0, 1.0, 0.0) * q.mm, await self.positioner.get_position())
-
-    async def test_down(self):
-        await self.positioner.down(1 * q.mm)
-        assert_almost_equal((0.0, -1.0, 0.0) * q.mm, await self.positioner.get_position())
-
-    async def test_forward(self):
-        await self.positioner.forward(1 * q.mm)
-        assert_almost_equal((0.0, 0.0, 1.0) * q.mm, await self.positioner.get_position())
-
-    async def test_back(self):
-        await self.positioner.back(1 * q.mm)
-        assert_almost_equal((0.0, 0.0, -1.0) * q.mm, await self.positioner.get_position())
+    async def test_is_at_target(self):
+        assert await self.positioner.get_is_at_target()
 
 
 class TestImagingPositioner(TestCase):
@@ -124,51 +188,205 @@ class TestImagingPositioner(TestCase):
     async def asyncSetUp(self):
         await super(TestImagingPositioner, self).asyncSetUp()
         self.positioner = await ImagingPositioner()
-        await self.positioner.set_position(ORIGIN)
-        await self.positioner.set_orientation(ROT_ORIGIN)
+        await self.positioner.move_absolute(**ORIGIN)
         self._pixel_width_position = (
             await self.positioner.detector.get_pixel_width()
-        ).to(q.m).magnitude
+        ).to(q.mm)
         self._pixel_height_position = (
             await self.positioner.detector.get_pixel_height()
-        ).to(q.m).magnitude
+        ).to(q.mm)
 
-    async def test_move(self):
-        pixel_width = (await self.positioner.detector.get_pixel_width()).to(q.m).magnitude
-        pixel_height = (await self.positioner.detector.get_pixel_height()).to(q.m).magnitude
+    async def test_move_absolute_pixels(self):
+        await self.positioner.move_absolute(
+            x=100.0 * q.pixel, y=200.0 * q.pixel, z=0.0 * q.pixel
+        )
+        position = await self.positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 100 * self._pixel_width_position)
+        assert_almost_equal(position['y'], 200 * self._pixel_height_position)
+        assert_almost_equal(position['z'], 0 * q.mm)
 
-        await self.positioner.move((100.0, 200.0, 0.0) * q.pixel)
-        position = (100.0 * pixel_width, 200.0 * pixel_height, 0.0) * q.m
-        assert_almost_equal(position, await self.positioner.get_position())
-
-        # Cannot move in z-direction by pixel size
+        # Cannot set z by pixel size.
         with self.assertRaises(PositionerError):
-            await self.positioner.move((1.0, 2.0, 3.0) * q.pixel)
+            await self.positioner.move_absolute(z=3.0 * q.pixel)
 
-    async def test_right(self):
-        await self.positioner.right(1 * q.px)
-        assert_almost_equal((self._pixel_width_position, 0.0, 0.0) * q.m,
-                            await self.positioner.get_position())
+    async def test_move_relative_pixels(self):
+        await self.positioner.move_relative(x=100 * q.px, y=200 * q.px)
+        position = await self.positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 100 * self._pixel_width_position)
+        assert_almost_equal(position['y'], 200 * self._pixel_height_position)
 
-    async def test_left(self):
-        await self.positioner.left(1 * q.px)
-        assert_almost_equal((- self._pixel_width_position, 0.0, 0.0) * q.m,
-                            await self.positioner.get_position())
-
-    async def test_up(self):
-        await self.positioner.up(1 * q.px)
-        assert_almost_equal((0.0, self._pixel_height_position, 0.0) * q.m,
-                            await self.positioner.get_position())
-
-    async def test_down(self):
-        await self.positioner.down(1 * q.px)
-        assert_almost_equal((0.0, - self._pixel_height_position, 0.0) * q.m,
-                            await self.positioner.get_position())
-
-    async def test_forward(self):
         with self.assertRaises(PositionerError):
-            await self.positioner.forward(1 * q.px)
+            await self.positioner.move_relative(z=1 * q.px)
 
-    async def test_back(self):
+
+class TestMotorPositioner(TestCase):
+
+    async def asyncSetUp(self):
+        await super(TestMotorPositioner, self).asyncSetUp()
+        self.motors = {
+            'x': await LinearMotor(),
+            'y': await LinearMotor(),
+            'z': await LinearMotor(),
+            'rx': await RotationMotor(),
+            'ry': await RotationMotor(),
+            'rz': await RotationMotor(),
+        }
+        self.positioner = await MotorPositioner(motors=self.motors)
+
+    async def test_dofs_and_units(self):
+        assert self.positioner.dof_names == ('x', 'y', 'z', 'rx', 'ry', 'rz')
+        assert self.positioner.get_dof_unit('x') == q.mm
+        assert self.positioner.get_dof_unit('rx') == q.deg
+        assert await self.positioner.get_position_as_dict() == ORIGIN
+
+    async def test_move_absolute_and_relative(self):
+        await self.positioner.move_absolute(x=1 * q.mm, rz=10 * q.deg)
+        assert_almost_equal(await self.motors['x'].get_position(), 1 * q.mm)
+        assert_almost_equal(await self.motors['rz'].get_position(), 10 * q.deg)
+
+        await self.positioner.move_relative(x=2 * q.mm, rz=-5 * q.deg)
+        position = await self.positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 3 * q.mm)
+        assert_almost_equal(position['rz'], 5 * q.deg)
+        assert_almost_equal(position['y'], 0 * q.mm)
+
+    async def test_individual_dof(self):
+        await self.positioner.set_y(4 * q.mm)
+        assert_almost_equal(await self.motors['y'].get_position(), 4 * q.mm)
+        assert_almost_equal(await self.positioner.get_target_y(), 4 * q.mm)
+
+    async def test_direction(self):
+        motor = await LinearMotor()
+        positioner = await MotorPositioner(motors={
+            'u': MotorDof(motor, direction=-1, lower=-5 * q.mm, upper=5 * q.mm)
+        })
+        await positioner.move_absolute(u=2 * q.mm)
+        assert_almost_equal(await motor.get_position(), -2 * q.mm)
+        assert_almost_equal(await positioner.get_u(), 2 * q.mm)
+        with self.assertRaises(SoftLimitError):
+            await positioner.move_absolute(u=6 * q.mm)
+
+    async def test_tuple_direction_and_explicit_unit(self):
+        motor = await LinearMotor()
+        positioner = await MotorPositioner(motors={
+            'u': (motor, -1),
+            'theta': {'motor': await RotationMotor(), 'unit': q.rad},
+        })
+        assert positioner.get_dof_unit('u') == q.mm
+        assert positioner.get_dof_unit('theta') == q.rad
+        await positioner.move_absolute(u=1 * q.mm, theta=np.pi / 2 * q.rad)
+        assert_almost_equal(await motor.get_position(), -1 * q.mm)
+        assert_almost_equal(await positioner.get_theta(), np.pi / 2 * q.rad)
+
+    async def test_invalid_motor(self):
+        with self.assertRaises(TypeError):
+            MotorDof(object())
         with self.assertRaises(PositionerError):
-            await self.positioner.back(1 * q.px)
+            await MotorPositioner(motors={'x': object()})
+        with self.assertRaises(PositionerError):
+            await MotorPositioner(motors={})
+
+    async def test_motor_limits_checked_before_moving(self):
+        positioner = await MotorPositioner(motors={
+            'x': self.motors['x'],
+            'y': self.motors['y'],
+        })
+        await self.motors['x']['position'].set_lower(-2 * q.mm)
+        await self.motors['x']['position'].set_upper(2 * q.mm)
+
+        with self.assertRaises(SoftLimitError):
+            await positioner.move_absolute(x=3 * q.mm, y=1 * q.mm)
+
+        # Validation happens before any motor starts moving.
+        assert_almost_equal(await self.motors['x'].get_position(), 0 * q.mm)
+        assert_almost_equal(await self.motors['y'].get_position(), 0 * q.mm)
+        assert_almost_equal(await positioner.get_x(), 0 * q.mm)
+        assert_almost_equal(await positioner.get_target_x(), 0 * q.mm)
+
+    async def test_motor_limits_with_direction(self):
+        motor = await LinearMotor()
+        await motor['position'].set_lower(-2 * q.mm)
+        await motor['position'].set_upper(2 * q.mm)
+        positioner = await MotorPositioner(motors={
+            'u': MotorDof(motor, direction=-1),
+        })
+        with self.assertRaises(SoftLimitError):
+            await positioner.move_absolute(u=3 * q.mm)
+        assert_almost_equal(await motor.get_position(), 0 * q.mm)
+
+    async def test_combined_state(self):
+        assert await self.positioner.get_state() == 'standby'
+
+        motor = await LinearMotor(upper_hard_limit=2 * q.mm)
+        motor._position = 3 * q.mm
+        positioner = await MotorPositioner(motors={
+            'a': motor,
+            'b': await LinearMotor(),
+        })
+        assert await positioner.get_state() == 'hard-limit'
+
+    async def test_combined_state_unknown_on_error(self):
+        async def broken_state():
+            raise RuntimeError('no state')
+
+        self.motors['x'].get_state = broken_state
+        assert await self.positioner.get_state() == 'unknown'
+
+    async def test_rollback_on_failure(self):
+        positioner = await MotorPositioner(motors={
+            'x': self.motors['x'],
+            'y': self.motors['y'],
+        })
+        await positioner.move_absolute(x=1 * q.mm, y=1 * q.mm)
+
+        motor = self.motors['y']
+        original_set_position = motor.set_position
+        calls = 0
+
+        async def flaky_set_position(position):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                await asyncio.sleep(0.002)
+                raise RuntimeError('motor failed')
+            return await original_set_position(position)
+
+        motor.set_position = flaky_set_position
+
+        with self.assertRaises(MovementError) as context:
+            await positioner.move_absolute(x=5 * q.mm, y=5 * q.mm)
+
+        assert 'motor failed' in str(context.exception)
+        position = await positioner.get_position_as_dict()
+        assert_almost_equal(position['x'], 1 * q.mm)
+        assert_almost_equal(position['y'], 1 * q.mm)
+        assert await positioner.get_target_as_dict() == position
+
+    async def test_stop_on_failure(self):
+        motor_x = await LinearMotor()
+        motor_y = await LinearMotor()
+        positioner = await MotorPositioner(
+            motors={'x': motor_x, 'y': motor_y},
+            on_failure='stop',
+        )
+
+        async def failing_set_position(position):
+            await asyncio.sleep(0.05)
+            raise RuntimeError('motor failed')
+
+        motor_y.set_position = failing_set_position
+
+        with self.assertRaises(MovementError):
+            await positioner.move_absolute(x=5 * q.mm, y=5 * q.mm)
+
+        # x completed before the failure and is not rolled back.
+        assert_almost_equal(await motor_x.get_position(), 5 * q.mm)
+        assert_almost_equal(await positioner.get_x(), 5 * q.mm)
+        assert_almost_equal(await positioner.get_target_x(), 5 * q.mm)
+
+    async def test_invalid_on_failure(self):
+        with self.assertRaises(ValueError):
+            await MotorPositioner(
+                motors={'x': await LinearMotor()},
+                on_failure='explode',
+            )
