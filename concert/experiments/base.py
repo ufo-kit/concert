@@ -19,8 +19,6 @@ from functools import partial
 
 LOG = logging.getLogger(__name__)
 
-_runnable_state = ['standby', 'error', 'cancelled']
-
 
 class Consumer:
     """

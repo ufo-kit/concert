@@ -5,11 +5,20 @@ import json
 import logging
 import time
 
-from concert.base import Parameter, RunnableParameterizable, Selection, StateError, TargetAccessError
+from concert.base import (
+    Parameter,
+    RunnableParameterizable,
+    Selection,
+    StateError,
+    TargetAccessError,
+    check,
+)
 from concert.helpers import get_basename
 
 
 LOG = logging.getLogger(__name__)
+
+_runnable_state = ['standby', 'error', 'cancelled']
 
 
 class ManagedRunnable(RunnableParameterizable):
@@ -19,14 +28,16 @@ class ManagedRunnable(RunnableParameterizable):
     ``state`` covers the entire lifecycle, including preparation and cleanup.
     """
 
-    separate_runs = Parameter(help="Store each run in a separate directory")
-    name_fmt = Parameter(help="Directory name format for each run")
-    iteration = Parameter(help="Index of the next run")
+    separate_runs = Parameter(check=check(source=_runnable_state),
+                              help="Store each run in a separate directory")
+    name_fmt = Parameter(check=check(source=_runnable_state),
+                         help="Directory name format for each run")
+    iteration = Parameter(check=check(source=_runnable_state), help="Index of the next run")
     current_name = Parameter(help="Name of the current run")
-    log_file_prefix = Parameter()
+    log_file_prefix = Parameter(check=check(source=_runnable_state))
     log_level = Selection(['critical', 'error', 'warning', 'info', 'debug'])
-    log_devices_at_start = Parameter()
-    log_devices_at_finish = Parameter()
+    log_devices_at_start = Parameter(check=check(source=_runnable_state))
+    log_devices_at_finish = Parameter(check=check(source=_runnable_state))
 
     async def __ainit__(self, *, walker=None, separate_runs=True,
                         name_fmt='run_{:>04}', **kwargs):
@@ -241,7 +252,7 @@ class ManagedRunnable(RunnableParameterizable):
                     self.log.removeHandler(handler)
                     await handler.aclose()
                 if lifecycle_started:
-                    await self.set_iteration(iteration + 1)
+                    await self._set_iteration(iteration + 1)
             except Exception as e:
                 LOG.warning(f"Error `{e}' while cleaning up run().")
                 if finalization_error is None:
