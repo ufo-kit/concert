@@ -54,7 +54,7 @@ WORKDIR /home/libuca
 
 RUN mkdir build && \
     cd build && \
-    cmake .. && \
+    cmake .. -DCMAKE_C_FLAGS="-Wno-error=return-mismatch" && \
     make && \
     make install
 
@@ -62,7 +62,7 @@ WORKDIR /home/uca-net
 
 RUN mkdir build && \
     cd build && \
-    cmake .. && \
+    cmake .. -DCMAKE_C_FLAGS="-Wno-error=return-mismatch" && \
     make && \
     make install
 
