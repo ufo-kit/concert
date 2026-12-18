@@ -1,5 +1,6 @@
 import asyncio
 import time
+import unittest.mock
 import numpy as np
 from concert.coroutines.base import start, WaitError
 from concert.quantities import q
@@ -393,6 +394,16 @@ class TestParameter(TestCase):
         device = await FooDevice(default=0 * q.mm)
         await device.set_foo(1 * q.mm)
         self.assertEqual(device.name_for_log, 'device')
+
+    async def test_info_table_skips_unimplemented_accessors_without_warning(self):
+        device = await FooDevice(default=0 * q.mm)
+        self.assertFalse(device['no_write'].readable)
+        self.assertTrue(device['state'].readable)
+        with unittest.mock.patch('concert.base.LOG.warning') as warning:
+            table = (await device.info_table).get_string()
+        warning.assert_not_called()
+        self.assertIn('standby', table)
+        self.assertIn('N/A', table)
 
 
 class TestQuantity(TestCase):

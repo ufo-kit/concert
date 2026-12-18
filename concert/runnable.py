@@ -124,10 +124,11 @@ class ManagedRunnable(RunnableParameterizable):
         """Serialize runnable parameters and registered device metadata."""
         async def get_parameter_data(parameter):
             param_data: dict[str, object] = {"value": str(await parameter.get())}
-            try:
-                param_data["target"] = str(await parameter.get_target())
-            except TargetAccessError:
-                pass
+            if parameter.target_readable:
+                try:
+                    param_data["target"] = str(await parameter.get_target())
+                except TargetAccessError:
+                    pass
 
             try:
                 param_data["limits"] = {
