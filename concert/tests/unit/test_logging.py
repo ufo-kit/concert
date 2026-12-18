@@ -1,9 +1,12 @@
 import logging
 import multiprocessing
 import os
+import subprocess
+import sys
 import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 from logging.handlers import TimedRotatingFileHandler
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -135,6 +138,142 @@ class TestLogging(TestCase):
                 self.assertIn('before rotation', log.read())
             with open(logfile) as log:
                 self.assertIn('after rotation', log.read())
+
+    def test_ipython_startup_preserves_session_logging(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            env = os.environ.copy()
+            env.pop('VIRTUAL_ENV', None)
+            repository = Path(__file__).resolve().parents[3]
+            env['PYTHONPATH'] = os.pathsep.join(
+                [str(repository), env['PYTHONPATH']] if env.get('PYTHONPATH') else [str(repository)]
+            )
+            env['IPYTHONDIR'] = str(root / 'ipython')
+            env['XDG_DATA_HOME'] = str(root / 'data')
+
+            result = subprocess.run(
+                [sys.executable, str(repository / 'bin' / 'concert'), 'start'],
+                env=env,
+                input=(
+                    'from concert.devices.motors.dummy import RotationMotor\n'
+                    'r = await RotationMotor()\n'
+                    'r.position = 2*q.deg\n'
+                    'exit()\n'
+                ),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+                timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('Logging error', result.stderr)
+            logfile = root / 'data' / 'concert' / 'concert.log'
+            self.assertIn("set RotationMotor::r.position='2 degree'",
+                          logfile.read_text())
+
+    def test_parallel_ipython_instances_preserve_session_logging(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            repository = Path(__file__).resolve().parents[3]
+            processes = []
+            for index in range(3):
+                env = os.environ.copy()
+                env.pop('VIRTUAL_ENV', None)
+                env['PYTHONPATH'] = os.pathsep.join(
+                    [str(repository), env['PYTHONPATH']]
+                    if env.get('PYTHONPATH') else [str(repository)]
+                )
+                env['IPYTHONDIR'] = str(root / f'ipython-{index}')
+                env['XDG_DATA_HOME'] = str(root / 'data')
+                input_text = (
+                    'import logging\n'
+                    'import time\n'
+                    'from concert.devices.motors.dummy import RotationMotor\n'
+                    'time.sleep(0.3)\n'
+                    f'logging.getLogger("parallel").info("start {index}")\n'
+                    'r = await RotationMotor()\n'
+                    f'r.position = {index}*q.deg\n'
+                    f'logging.getLogger("parallel").info("end {index}")\n'
+                    'exit()\n'
+                )
+                process = subprocess.Popen(
+                    [sys.executable, str(repository / 'bin' / 'concert'), 'start'],
+                    env=env,
+                    cwd=tmpdir,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                processes.append((process, input_text))
+
+            from concurrent.futures import ThreadPoolExecutor
+            executor = ThreadPoolExecutor(max_workers=len(processes))
+            try:
+                results = [executor.submit(process.communicate, input_text, timeout=30)
+                           for process, input_text in processes]
+                for (process, _input_text), result in zip(processes, results):
+                    _stdout, stderr = result.result()
+                    self.assertEqual(process.returncode, 0, stderr)
+                    self.assertNotIn('Logging error', stderr)
+            finally:
+                for process, _input_text in processes:
+                    if process.poll() is None:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                executor.shutdown(wait=True)
+                for process, _input_text in processes:
+                    process.wait()
+
+            logfile = root / 'data' / 'concert' / 'concert.log'
+            content = logfile.read_text()
+            for index in range(3):
+                self.assertIn(f'parallel: None: start {index}', content)
+                self.assertIn(
+                    f"set RotationMotor::r.position='{index} degree'", content)
+                self.assertIn(f'parallel: None: end {index}', content)
+
+    def test_run_shell_supports_ipython_without_configure_logging_hook(self):
+        from concert.session.utils import StartCommand
+
+        class LegacyApp:
+            def initialize(self, argv=None):
+                pass
+
+            def start(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            logfile = os.path.join(tmpdir, 'concert.log')
+            with patch('IPython.terminal.ipapp.TerminalIPythonApp.instance',
+                       return_value=LegacyApp()) as instance:
+                StartCommand().run_shell(
+                    session='test-session',
+                    filename=logfile,
+                    loglevel='info',
+                )
+            instance.assert_called_once()
+            self._logging_handlers = [
+                handler for handler in logging.getLogger().handlers
+                if getattr(handler, '_concert_handler', False)
+            ]
+            self.assertEqual(len(self._logging_handlers), 1)
+
+    def test_closed_handler_does_not_raise_logging_error(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            handler = MultiprocessTimedRotatingFileHandler(
+                os.path.join(tmpdir, 'concert.log'), when='D')
+            handler.close()
+            with patch.object(handler, 'handleError') as handle_error:
+                handler.emit(logging.LogRecord(
+                    name='test.logger', level=logging.INFO, pathname=__file__, lineno=0,
+                    msg='ignored', args=(), exc_info=None,
+                ))
+            handle_error.assert_not_called()
 
     def test_log_follow_uses_f_for_rotating_logfiles(self):
         log_command = utils.LogCommand()

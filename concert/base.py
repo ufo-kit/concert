@@ -194,7 +194,7 @@ class TargetAccessError(Exception):
     """Raised when user tries to read parameter's target value that cannot be read."""
 
     def __init__(self, parameter):
-        LOG.warning("Invalid read access on {0}".format(parameter))
+        LOG.warning("Invalid target read access on {0}".format(parameter))
         msg = "parameter's `{0}' target value cannot be read".format(parameter)
         super(TargetAccessError, self).__init__(msg)
 
@@ -697,6 +697,12 @@ class ParameterValue(object):
         return self._parameter.data
 
     @property
+    def readable(self):
+        """Return True if the parameter is readable."""
+        return (getattr(self._instance, '_get_' + self.name) is not _getter_not_implemented
+                or self._parameter.fget is not None)
+
+    @property
     def writable(self):
         """Return True if the parameter is writable."""
         return (getattr(self._instance, '_set_' + self.name) is not _setter_not_implemented
@@ -848,6 +854,11 @@ class ParameterValue(object):
 
 class StateValue(ParameterValue):
     """Special :class:`.ParameterValue` implementing state parameter."""
+
+    @property
+    def readable(self):
+        # State has a software fallback value when no hardware getter exists.
+        return True
 
     @background
     async def get(self, wait_on=None):
@@ -1541,13 +1552,19 @@ class Parameterizable(AsyncObject, abc.ABC):
         table.vrules = True
 
         for param in self:
-            try:
-                value = str(await param.get())
-            except ReadAccessError:
+            if param.readable:
+                try:
+                    value = str(await param.get())
+                except ReadAccessError:
+                    value = 'N/A'
+            else:
                 value = 'N/A'
-            try:
-                target = str(await param.get_target())
-            except TargetAccessError:
+            if param.target_readable:
+                try:
+                    target = str(await param.get_target())
+                except TargetAccessError:
+                    target = 'N/A'
+            else:
                 target = 'N/A'
             try:
                 lower_limit = str(await param.get_lower())
