@@ -78,6 +78,10 @@ class MultiprocessTimedRotatingFileHandler(TimedRotatingFileHandler):
                 lock.close()
 
     def emit(self, record):
+        # Behave like FileHandler if another logging configuration has closed
+        # and discarded this handler instead of raising on the closed lock file.
+        if self._closed or self._rotation_lock.closed:
+            return
         try:
             with self._locked():
                 # Never append while a committed rotation still needs recovery:
@@ -838,7 +842,6 @@ class StartCommand(SubCommand):
             cs.exit_if_not_exists(session)
 
         logfilename = (logfile if logfile else cs.logfile_path()) if logto == 'file' else None
-        setup_logging(session, to_stream=logto == 'stderr', filename=logfilename, loglevel=loglevel)
         # Add session path, so that sessions can import other sessions
         sys.path.append(cs.path())
         path = filename or cs.path(session)
@@ -887,13 +890,17 @@ class StartCommand(SubCommand):
                 atexit.register(delete_lock_file, lockfile)
 
         if non_interactive:
+            setup_logging(session, to_stream=logto == 'stderr', filename=logfilename,
+                          loglevel=loglevel)
             with open(path, "rb") as f:
                 eval_source(f.read(), {}, filename=path)
         else:
-            self.run_shell(path=path, session=session, lockfiles=lockfiles)
+            self.run_shell(path=path, session=session, lockfiles=lockfiles,
+                           to_stream=logto == 'stderr', filename=logfilename,
+                           loglevel=loglevel)
 
-    def run_shell(self, path=None, session=None, lockfiles=None):
-        import IPython
+    def run_shell(self, path=None, session=None, lockfiles=None,
+                  to_stream=False, filename=None, loglevel='info'):
         import traitlets.config
 
         print("Welcome to Concert {0}".format(concert.__version__))
@@ -925,8 +932,31 @@ class StartCommand(SubCommand):
         ip_config.TerminalIPythonApp.display_banner = False
         ip_config.Completer.use_jedi = False
 
-        # Now we start ipython with our configuration
-        IPython.start_ipython(argv=[], config=ip_config)
+        # IPython configures logging with dictConfig() while its application
+        # instance is created.  That closes and discards existing root logger
+        # handlers, so install Concert's handlers afterwards.
+        from IPython.terminal.ipapp import TerminalIPythonApp
+        app = TerminalIPythonApp.instance(config=ip_config)
+        logging_options = {
+            'name': session,
+            'to_stream': to_stream,
+            'filename': filename,
+            'loglevel': loglevel,
+        }
+        setup_logging(**logging_options)
+        configure_logging = getattr(app, '_configure_logging', None)
+        if callable(configure_logging):
+            def configure_logging_with_concert_handlers():
+                configure_logging()
+                setup_logging(**logging_options)
+
+            # Profile configuration may trigger another logging configuration
+            # while the application is initialized; restore Concert's handlers
+            # after every such reset. Older traitlets versions do not use
+            # dictConfig() and do not have this hook.
+            app._configure_logging = configure_logging_with_concert_handlers
+        app.initialize(argv=[])
+        app.start()
 
 
 class DocsCommand(SubCommand):
