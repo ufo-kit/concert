@@ -154,6 +154,66 @@ An example how to implement the limits can be found in :class:`.DeviceWithClassG
 :class:`.Parameterizable`.
 
 
+.. _parameter-signals:
+
+Parameter signals
+-----------------
+
+Parameters emit signals when they are changed through Concert and work
+similarly to Qt signals. The following signals are available:
+
+* :attr:`.ParameterValue.value_set` is emitted after a value was set
+  successfully and receives the new value as its only argument. For
+  :class:`.Quantity` parameters the emitted value is converted to the
+  parameter's unit.
+* :attr:`.QuantityValue.lower_limit_changed` and
+  :attr:`.QuantityValue.upper_limit_changed` are emitted after a user-defined
+  limit was changed successfully and receive the new limit as their only
+  argument.
+* :attr:`.QuantityValue.limits_locked` and
+  :attr:`.QuantityValue.limits_unlocked` are emitted when the limits become
+  locked or unlocked.
+
+Signals are only emitted for successful operations. For example, setting a
+locked parameter, setting a value with an incompatible unit, or violating a
+soft limit raises an error and does not emit ``value_set``. Likewise, trying to
+change locked limits does not emit a limit signal. The ``value_set`` signal is
+emitted only when the value is set through Concert (for example with
+:meth:`.ParameterValue.set`); changes made directly by the device do not emit
+it.
+
+Listeners are connected and disconnected with the ``connect`` and
+``disconnect`` methods of a signal::
+
+    motor1 = await LinearMotor()
+    motor2 = await LinearMotor()
+
+    def print_position(value):
+        print(f"New position: {value}")
+
+    # Connect a plain function and disconnect it again
+    motor1['position'].value_set.connect(print_position)
+    await motor1.set_position(25 * q.mm)
+    motor1['position'].value_set.disconnect(listener=print_position)
+
+    # Connect a bound method with an explicit receiver
+    motor1['position'].value_set.connect(motor2, motor2.set_position)
+    motor1['position'].value_set.disconnect(motor2, motor2.set_position)
+
+    # Coroutine functions are scheduled on the event loop
+    async def mirror_position(value):
+        await motor2.set_position(value)
+
+    motor1['position'].value_set.connect(mirror_position)
+
+    # Disconnect all listeners
+    motor1['position'].value_set.disconnect()
+
+When connecting to a receiver object, the connection uses a weak reference to
+the receiver by default. Keep the receiver alive as long as it should receive
+signals, or pass ``weak=False`` to ``connect`` to use a strong reference.
+
+
 Emergency stop
 --------------
 

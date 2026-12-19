@@ -9,6 +9,7 @@ import inspect
 import types
 from typing import List, Union
 
+from concert.signals import signal
 from concert.helpers import memoize, get_state_from_awaitable
 from concert.coroutines.base import background, get_event_loop, run_in_loop, wait_until
 from concert.quantities import q
@@ -757,6 +758,14 @@ class ParameterValue(object):
         except AccessorNotImplementedError:
             raise TargetAccessError(self.name)
 
+    @signal
+    def value_set(self):
+        """Signal emitted with the new value after the value was set successfully.
+
+        For quantities the emitted value is converted to the parameter's unit.
+        """
+        pass
+
     @background
     async def set(self, value, wait_on=None):
         """
@@ -773,6 +782,7 @@ class ParameterValue(object):
         try:
             setter = self._parameter.get_setter(self._instance)
             await setter(value, *self._parameter.data_args)
+            self.value_set.emit(value)
         except AccessorNotImplementedError:
             raise WriteAccessError(self.name)
 
@@ -892,21 +902,46 @@ class QuantityValue(ParameterValue):
         self._user_lower_setter = quantity.user_lower_setter
         self._user_upper_getter = quantity.user_upper_getter
         self._user_upper_setter = quantity.user_upper_setter
-        self._limits_locked = False
+        self._limits_are_locked = False
+
+    @signal
+    def limits_locked(self):
+        """Signal emitted when the limits become locked."""
+        pass
+
+    @signal
+    def limits_unlocked(self):
+        """Signal emitted when the limits become unlocked."""
+        pass
+
+    @signal
+    def lower_limit_changed(self):
+        """Signal emitted with the new user-defined lower limit as argument."""
+        pass
+
+    @signal
+    def upper_limit_changed(self):
+        """Signal emitted with the new user-defined upper limit as argument."""
+        pass
 
     def lock_limits(self, permanent=False):
         """Lock limits, if *permanent* is True the limits cannot be unlocked anymore."""
-
         def unlock_not_allowed():
             raise LockError('Limits are locked permanently')
 
-        self._limits_locked = True
+        was_locked = self._limits_are_locked
+        self._limits_are_locked = True
         if permanent:
             self.unlock_limits = unlock_not_allowed
+        if not was_locked:
+            self.limits_locked.emit()
 
     def unlock_limits(self):
         """Unlock limits."""
-        self._limits_locked = False
+        was_locked = self._limits_are_locked
+        self._limits_are_locked = False
+        if was_locked:
+            self.limits_unlocked.emit()
 
     @property
     def lower(self):
@@ -953,13 +988,13 @@ class QuantityValue(ParameterValue):
             raise ValueError('Lower limit must be lower than upper')
         if self._user_lower_setter:
             await self._user_lower_setter(value)
-            return
-
-        try:
-            setter = self._parameter.get_lower_user_setter(self._instance)
-            await setter(value, *self._parameter.data_args)
-        except AccessorNotImplementedError:
-            self._lower = value
+        else:
+            try:
+                setter = self._parameter.get_lower_user_setter(self._instance)
+                await setter(value, *self._parameter.data_args)
+            except AccessorNotImplementedError:
+                self._lower = value
+        self.lower_limit_changed.emit(value)
 
     @property
     def upper(self):
@@ -1006,13 +1041,13 @@ class QuantityValue(ParameterValue):
             raise ValueError('Upper limit must be greater than lower')
         if self._user_upper_setter:
             await self._user_upper_setter(value)
-            return
-
-        try:
-            setter = self._parameter.get_upper_user_setter(self._instance)
-            await setter(value, *self._parameter.data_args)
-        except AccessorNotImplementedError:
-            self._upper = value
+        else:
+            try:
+                setter = self._parameter.get_upper_user_setter(self._instance)
+                await setter(value, *self._parameter.data_args)
+            except AccessorNotImplementedError:
+                self._upper = value
+        self.upper_limit_changed.emit(value)
 
     @property
     def upper_user(self):
@@ -1183,10 +1218,10 @@ class QuantityValue(ParameterValue):
 
     def _check_limit(self, value):
         """Common tasks for lower and upper before we set them."""
+        if self._limits_are_locked:
+            raise LockError('Limits are locked')
         if value is None:
             return
-        if self._limits_locked:
-            raise LockError('upper limit locked')
         if not self.unit.is_compatible_with(value):
             raise UnitError("limit units must be compatible with `{}'".format(self.unit))
 
