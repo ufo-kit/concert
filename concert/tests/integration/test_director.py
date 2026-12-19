@@ -9,7 +9,7 @@ import numpy as np
 from typing import Tuple
 from time import time
 from unittest.mock import AsyncMock, patch
-from concert.base import StateError
+from concert.base import StateError, TransitionNotAllowed
 from concert.storage import DirectoryWalker
 from concert.experiments.base import Experiment as BaseExperiment, Acquisition, local
 from concert.experiments.base import Consumer as AcquisitionConsumer
@@ -174,6 +174,34 @@ class RuntimeControlledDirectorTest(TestCase):
         self.assertEqual(await experiment.get_iteration(), 2)
         self.assertEqual(await director.get_current_iteration(), 1)
         self.assertEqual(director.prepared_iterations, [0, 1])
+
+    async def test_lifecycle_parameters_are_read_only_while_paused(self):
+        experiment = await Experiment(walker=self.walker, separate_runs=False)
+        director = await Director(experiment=experiment, num_iterations=1)
+        await director.pause()
+        run = director.run()
+        for _ in range(100):
+            if await director.get_state() == "paused":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual("paused", await director.get_state())
+
+        updates = (
+            ("set_separate_runs", False),
+            ("set_name_fmt", "scan_{:03d}"),
+            ("set_iteration", 7),
+            ("set_log_file_prefix", "scan"),
+            ("set_log_devices_at_start", False),
+            ("set_log_devices_at_finish", False),
+        )
+        for setter_name, value in updates:
+            with self.subTest(parameter=setter_name):
+                with self.assertRaises(TransitionNotAllowed):
+                    await getattr(director, setter_name)(value)
+
+        await director.resume()
+        await run
+        self.assertEqual("standby", await director.get_state())
 
 
 @slow

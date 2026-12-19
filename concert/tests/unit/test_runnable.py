@@ -103,6 +103,63 @@ class LifecycleRunnable(ManagedRunnable):
 
 
 class TestManagedRunnableLifecycle(unittest.IsolatedAsyncioTestCase):
+    PARAMETER_UPDATES = (
+        ("separate_runs", "set_separate_runs", "get_separate_runs", False),
+        ("name_fmt", "set_name_fmt", "get_name_fmt", "scan_{:03d}"),
+        ("iteration", "set_iteration", "get_iteration", 7),
+        ("log_file_prefix", "set_log_file_prefix", "get_log_file_prefix", "scan"),
+        ("log_devices_at_start", "set_log_devices_at_start", "get_log_devices_at_start", False),
+        ("log_devices_at_finish", "set_log_devices_at_finish", "get_log_devices_at_finish", False),
+    )
+
+    async def _assert_guarded_parameters_writable(self, runnable):
+        for name, setter_name, getter_name, value in self.PARAMETER_UPDATES:
+            with self.subTest(parameter=name):
+                await getattr(runnable, setter_name)(value)
+                self.assertEqual(value, await getattr(runnable, getter_name)())
+
+    async def test_lifecycle_parameters_are_read_only_while_running(self):
+        runnable = await LifecycleRunnable(blocking_stage="run")
+        run = runnable.run()
+        await asyncio.wait_for(runnable.stage_started.wait(), timeout=1)
+        self.assertEqual("running", await runnable.get_state())
+
+        for name, setter_name, _, value in self.PARAMETER_UPDATES:
+            with self.subTest(parameter=name):
+                with self.assertRaises(TransitionNotAllowed):
+                    await getattr(runnable, setter_name)(value)
+
+        previous_log_level = await runnable.get_log_level()
+        try:
+            await runnable.set_log_level("debug")
+            self.assertEqual("debug", await runnable.get_log_level())
+        finally:
+            await runnable.set_log_level(previous_log_level)
+
+        runnable.continue_stage.set()
+        await run
+        self.assertEqual("standby", await runnable.get_state())
+        self.assertEqual(1, await runnable.get_iteration())
+
+    async def test_lifecycle_parameters_are_writable_outside_running_states(self):
+        runnable = await LifecycleRunnable()
+        await self._assert_guarded_parameters_writable(runnable)
+
+        error_runnable = await LifecycleRunnable(failing_stage="run")
+        with self.assertRaises((RuntimeError, StateError)):
+            await error_runnable.run()
+        self.assertEqual("error", await error_runnable.get_state())
+        await self._assert_guarded_parameters_writable(error_runnable)
+
+        cancelled_runnable = await LifecycleRunnable(blocking_stage="run")
+        run = cancelled_runnable.run()
+        await asyncio.wait_for(cancelled_runnable.stage_started.wait(), timeout=1)
+        run.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await run
+        self.assertEqual("cancelled", await cancelled_runnable.get_state())
+        await self._assert_guarded_parameters_writable(cancelled_runnable)
+
     async def test_cancellation_cleans_up_run_directory(self):
         with tempfile.TemporaryDirectory() as root:
             walker = await DirectoryWalker(root=root)
