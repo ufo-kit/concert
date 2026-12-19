@@ -37,7 +37,10 @@ Managed execution
 
 Managed run storage uses ``separate_runs`` and defaults to directories named
 ``run_0000``, ``run_0001``, and so on. Metadata snapshots store the runnable's
-parameters under the ``runnable`` key.
+parameters under the ``runnable`` key. Devices registered with
+:meth:`~concert.runnable.ManagedRunnable.add_device_to_log` are stored under
+their registration name and can be unregistered with
+:meth:`~concert.runnable.ManagedRunnable.remove_device_from_log`.
 
 
 State machine

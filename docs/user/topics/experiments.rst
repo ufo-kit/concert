@@ -77,6 +77,24 @@ new handler on every experiment run and this handler stores the output in the
 current experiment working directory defined by it's
 :class:`concert.storage.DirectoryWalker`.
 
+Logging device metadata
+-----------------------
+
+Experiments (and other managed runnables such as directors) can include device
+parameters in the metadata snapshots written at the start and end of each run.
+Register devices by name with :meth:`concert.runnable.ManagedRunnable.add_device_to_log`::
+
+    exp.add_device_to_log("camera", camera)
+    exp.add_device_to_log("motor", motor, optional=True)
+
+Optional devices are still logged, but read errors are logged instead of
+aborting the run. To stop recording a device in subsequent metadata snapshots,
+remove it by the same name::
+
+    exp.remove_device_from_log("motor")
+
+A :class:`ValueError` is raised if no device is registered under that name.
+
 
 .. _local-exp:
 
