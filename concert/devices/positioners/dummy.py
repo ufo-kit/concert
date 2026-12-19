@@ -1,42 +1,57 @@
-"""A Dummy positioner"""
-from concert.devices.motors.dummy import LinearMotor, RotationMotor
+"""Dummy positioners."""
 from concert.devices.detectors.dummy import Detector
 from concert.devices.positioners import base
 from concert.devices.positioners.imaging import Positioner as ImagingBasePositioner
-
-
-async def get_axes():
-    """Get all the dummy axes."""
-    x_lin = await LinearMotor()
-    y_lin = await LinearMotor()
-    z_lin = await LinearMotor()
-    x_rot = await RotationMotor()
-    y_rot = await RotationMotor()
-    z_rot = await RotationMotor()
-
-    x_lin_axis = await base.Axis(coordinate='x', motor=x_lin)
-    y_lin_axis = await base.Axis(coordinate='y', motor=y_lin, direction=-1)
-    z_lin_axis = await base.Axis(coordinate='z', motor=z_lin)
-    x_rot_axis = await base.Axis(coordinate='x', motor=x_rot)
-    y_rot_axis = await base.Axis(coordinate='y', motor=y_rot)
-    z_rot_axis = await base.Axis(coordinate='z', motor=z_rot, direction=-1)
-
-    return x_lin_axis, y_lin_axis, z_lin_axis, x_rot_axis, y_rot_axis, z_rot_axis
+from concert.quantities import q
 
 
 class Positioner(base.Positioner):
+    """An in-memory dummy positioner with an arbitrary set of DOFs.
 
-    """A dummy positioner."""
+    By default it provides the six common hexapod DOFs.  Pass ``dofs=...`` to
+    the constructor to use a different set, for example::
 
-    async def __ainit__(self, *, position=None, **kwargs):
-        await super().__ainit__(axes=await get_axes(), position=position, **kwargs)
+        positioner = await Positioner(dofs={'u': q.mm, 'theta': q.deg})
+    """
+
+    dofs = {
+        'x': q.mm,
+        'y': q.mm,
+        'z': q.mm,
+        'rx': q.deg,
+        'ry': q.deg,
+        'rz': q.deg,
+    }
+
+    async def __ainit__(self, *, dofs=None, positions=None, **kwargs):
+        await super().__ainit__(dofs=dofs, **kwargs)
+        self._positions = {
+            name: 0 * spec.unit for name, spec in self._dof_specs.items()
+        }
+        self._targets = dict(self._positions)
+
+        if positions:
+            await self._move_to_position(positions, relative=False)
+
+    async def _get_dof_position(self, dof):
+        return self._positions[dof]
+
+    async def _get_dof_target(self, dof):
+        return self._targets[dof]
+
+    async def _write_target(self, dof, value):
+        self._targets[dof] = value
+
+    async def _move_to_target(self):
+        self._positions = dict(self._targets)
 
 
-class ImagingPositioner(ImagingBasePositioner):
-
+class ImagingPositioner(Positioner, ImagingBasePositioner):
     """A dummy imaging positioner."""
 
-    async def __ainit__(self, *, detector=None, position=None, **kwargs):
+    async def __ainit__(self, *, detector=None, dofs=None, positions=None, **kwargs):
         if detector is None:
             detector = await Detector()
-        await super().__ainit__(axes=await get_axes(), detector=detector, position=position, **kwargs)
+        await super().__ainit__(
+            detector=detector, dofs=dofs, positions=positions, **kwargs
+        )

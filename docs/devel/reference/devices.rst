@@ -97,17 +97,6 @@ Rotational motors are characterized by rotating around an axis.
 .. autoclass:: concert.devices.motors.dummy.ContinuousRotationMotor
 
 
-Axes
-----
-
-An axis is a coordinate system axis which can realize either translation
-or rotation, depending by which type of motor it is realized.
-
-.. autoclass:: concert.devices.positioners.base.Axis
-    :show-inheritance:
-    :members:
-
-
 Photodiodes
 -----------
 
@@ -123,16 +112,41 @@ Photodiodes measure light intensity.
 Positioners
 -----------
 
-Positioner is a device consisting of more
-:py:class:`concert.devices.positioners.base.Axis`
-instances which make it possible to specify a 3D position and
-orientation of some object.
+Positioner is an abstract base class for devices with an arbitrary set of
+degrees of freedom (DOFs), including devices with parallel kinematics such as
+hexapods.  Subclasses define their DOFs and implement the low-level movement
+hooks; absolute and relative movement of any subset of DOFs is handled by the
+base class.
+
+A single DOF can also be accessed as a temporary ``LinearMotor`` or
+``RotationMotor`` through :meth:`concert.devices.positioners.base.Positioner.get_dof_motor`.
+With the default ``lock=True`` this reserves the positioner for that DOF and
+blocks movement of other DOFs until :meth:`~concert.devices.positioners.base.Positioner.release_dof_motor`
+is called.  The :meth:`~concert.devices.positioners.base.Positioner.dof_motor_context`
+context manager performs the lock/release cycle automatically.
 
 .. autoclass:: concert.devices.positioners.base.Positioner
     :show-inheritance:
     :members:
 
 .. autoclass:: concert.devices.positioners.dummy.Positioner
+
+Motor Positioners
+~~~~~~~~~~~~~~~~~
+
+A :class:`concert.devices.positioners.motor.MotorPositioner` builds a DOF-based
+positioner from individual linear and rotation motors.  All DOFs move in
+parallel.  Before any motor starts moving, every target is checked against the
+DOF limits and the underlying motor's position limits.  If a movement fails,
+the motors are stopped and, depending on ``on_failure``, either rolled back to
+their previous measured positions or left stopped.  Its ``state`` is a combined
+state derived from all underlying motors.
+
+.. autoclass:: concert.devices.positioners.motor.MotorPositioner
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.positioners.motor.MotorDof
 
 
 Imaging Positioners
