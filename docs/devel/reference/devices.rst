@@ -190,6 +190,74 @@ Shutters
 .. autoclass:: concert.devices.shutters.dummy.Shutter
 
 
+Slits
+-----
+
+.. autoclass:: concert.devices.slits.base.Slits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.BladeSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.GapSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.BladeSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.GapSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.Slit1D
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.VerticalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.HorizontalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.BladeVerticalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.BladeHorizontalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.GapVerticalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.base.GapHorizontalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.BladeVerticalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.BladeHorizontalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.GapVerticalSlits
+    :show-inheritance:
+    :members:
+
+.. autoclass:: concert.devices.slits.dummy.GapHorizontalSlits
+    :show-inheritance:
+    :members:
+
+
 Storage rings
 -------------
 
