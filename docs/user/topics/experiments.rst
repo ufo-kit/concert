@@ -78,6 +78,58 @@ current experiment working directory defined by it's
 :class:`concert.storage.DirectoryWalker`.
 
 
+Restoring parameters from a metadata file
+-----------------------------------------
+
+Each run writes metadata snapshots such as ``experiment_start.json`` and
+``experiment_finish.json``. The parameters stored in such a file can be restored
+with :meth:`~concert.runnable.ManagedRunnable.load_parameters`::
+
+    # Restore all writable parameters from a previous run
+    await experiment.load_parameters('/path/to/run_0000/experiment_start.json')
+
+    # A relative file name is also resolved relative to the walker's current directory
+    await experiment.load_parameters('experiment_start.json')
+
+Values are converted back to their original types, including units for
+quantities. Read-only parameters such as ``state`` or ``current_name`` are
+ignored. Parameters of devices added with
+:meth:`~concert.runnable.ManagedRunnable.add_device_to_log` are restored on
+those devices as well.
+
+.. warning::
+
+    All logged device parameters are restored unless they are excluded. This can
+    trigger physical actions: for example, restoring the ``position`` parameter
+    of a motor will move it to that position. Exclude device parameters that
+    should not be changed, especially for dangerous motors, before restoring a
+    file.
+
+To keep certain parameters unchanged, define them in the
+``exclude_from_restore`` list on the runnable or device class::
+
+    class MyExperiment(Experiment):
+        exclude_from_restore = ['iteration', 'current_name']
+
+Every instance has its own list, so it can also be changed at runtime on a
+single instance without affecting other objects. For example, to prevent a
+particular motor from being moved when parameters are restored::
+
+    motor.exclude_from_restore = ['position']
+    # or, to keep already excluded parameters:
+    motor.exclude_from_restore.append('position')
+
+    await experiment.load_parameters('experiment_start.json')
+
+Parameters can also be excluded for a single call without changing the
+instance. Device parameters are addressed as ``device_name.parameter_name``::
+
+    await experiment.load_parameters(
+        'experiment_start.json',
+        exclude=['iteration', 'flat_motor.position'],
+    )
+
+
 .. _local-exp:
 
 Local dummy file experiment

@@ -1,15 +1,68 @@
 """Managed execution with per-run storage, logging, and lifecycle hooks."""
 
+import ast
 import asyncio
 import json
 import logging
+import numbers
+import os
 import time
 
-from concert.base import Parameter, RunnableParameterizable, Selection, StateError, TargetAccessError
+from concert.base import Parameter, Parameterizable, Quantity, RunnableParameterizable, Selection, \
+    StateError, TargetAccessError
 from concert.helpers import get_basename
+from concert.quantities import q
 
 
 LOG = logging.getLogger(__name__)
+
+
+def _normalize_exclusions(value):
+    if isinstance(value, str):
+        return {value}
+    return set(value)
+
+
+async def _convert_metadata_value(param, value):
+    """Convert a serialized metadata value back to a value accepted by *param*."""
+    if not isinstance(value, str):
+        return value
+
+    descriptor = getattr(param, '_parameter', None)
+    if isinstance(descriptor, Quantity):
+        if value == 'None':
+            return None
+        return q.Quantity(value)
+
+    if isinstance(descriptor, Selection):
+        if value in param.values:
+            return value
+        for candidate in param.values:
+            if str(candidate) == value:
+                return candidate
+        return value
+
+    current = await param.get()
+    if isinstance(current, str):
+        return value
+    if isinstance(current, bool):
+        lowered = value.strip().lower()
+        if lowered in ('true', '1', 'yes', 'on'):
+            return True
+        if lowered in ('false', '0', 'no', 'off'):
+            return False
+        raise ValueError(f"Cannot convert `{value}' to bool for parameter `{param.name}'")
+    if isinstance(current, numbers.Integral):
+        return int(value)
+    if isinstance(current, numbers.Real):
+        return float(value)
+    if isinstance(current, numbers.Complex):
+        return complex(value)
+
+    try:
+        return ast.literal_eval(value)
+    except (ValueError, SyntaxError):
+        return value
 
 
 class ManagedRunnable(RunnableParameterizable):
@@ -17,6 +70,10 @@ class ManagedRunnable(RunnableParameterizable):
 
     With a *walker*, each run can have its own directory, log, and device metadata.
     ``state`` covers the entire lifecycle, including preparation and cleanup.
+
+    Recorded metadata snapshots can be restored with :meth:`load_parameters`.
+    Parameters listed in :attr:`exclude_from_restore` are left unchanged during
+    restoration.
     """
 
     separate_runs = Parameter(help="Store each run in a separate directory")
@@ -27,6 +84,7 @@ class ManagedRunnable(RunnableParameterizable):
     log_level = Selection(['critical', 'error', 'warning', 'info', 'debug'])
     log_devices_at_start = Parameter()
     log_devices_at_finish = Parameter()
+    exclude_from_restore = []
 
     async def __ainit__(self, *, walker=None, separate_runs=True,
                         name_fmt='run_{:>04}', **kwargs):
@@ -119,6 +177,110 @@ class ManagedRunnable(RunnableParameterizable):
             self._devices_to_log_optional[name] = device
         else:
             self._devices_to_log[name] = device
+
+    async def _apply_parameter_metadata(self, target, data, exclude=()):
+        if not isinstance(data, dict):
+            return
+
+        excluded = set(exclude)
+        for name, raw_value in data.items():
+            if name in excluded:
+                continue
+            if isinstance(raw_value, dict):
+                if 'value' not in raw_value:
+                    continue
+                raw_value = raw_value['value']
+
+            if name not in target:
+                self.log.warning(f"Parameter `{name}' from metadata file not found, skipping")
+                continue
+
+            param = target[name]
+            if not param.writable:
+                continue
+
+            value = await _convert_metadata_value(param, raw_value)
+            await param.set(value)
+
+    async def load_parameters(self, filename, *, exclude=None):
+        """Restore parameter values from a JSON metadata snapshot.
+
+        *filename* points to a JSON file written by the metadata logging (for
+        example ``experiment_start.json``). Parameters stored under
+        ``runnable`` are restored on the runnable itself and device entries are
+        restored on devices registered with :meth:`add_device_to_log`.
+
+        Only existing, writable parameters are changed. Unknown parameters and
+        devices are skipped with a warning, read-only parameters (such as
+        ``state`` or ``current_name``) are ignored. Relative paths that do not
+        exist from the current working directory are also resolved against the
+        walker's current directory.
+
+        Parameters can be excluded from restoring by listing their names in
+        *exclude* or in the ``exclude_from_restore`` list. The attribute can be
+        defined on a class or changed on a single instance at runtime, for
+        example ``motor.exclude_from_restore = ['position']`` or
+        ``motor.exclude_from_restore.append('position')`` to prevent that motor
+        from being moved. Device parameters passed to *exclude* are addressed
+        as ``device_name.parameter_name``.
+
+        .. warning::
+
+            All logged device parameters are restored unless excluded. This can
+            trigger physical actions, for example moving a motor when its
+            ``position`` parameter is restored.
+        """
+        path = os.path.expanduser(os.fspath(filename))
+        if not os.path.isabs(path) and not os.path.exists(path) and self.walker:
+            try:
+                candidate = os.path.join(await self.walker.get_current(), path)
+                if os.path.exists(candidate):
+                    path = candidate
+            except Exception:
+                pass
+
+        with open(path, encoding='utf-8') as stream:
+            metadata = json.load(stream)
+
+        if isinstance(exclude, str):
+            exclude = (exclude,)
+        runnable_exclude = _normalize_exclusions(getattr(self, 'exclude_from_restore', ()))
+        device_excludes = {}
+        for entry in exclude or ():
+            if '.' in entry:
+                device_name, param_name = entry.split('.', 1)
+                device_excludes.setdefault(device_name, set()).add(param_name)
+            else:
+                runnable_exclude.add(entry)
+
+        await self._apply_parameter_metadata(
+            self,
+            metadata.get('runnable', {}),
+            exclude=runnable_exclude,
+        )
+
+        devices = dict(self._devices_to_log_optional)
+        devices.update(self._devices_to_log)
+        for name, device_data in metadata.items():
+            if name == 'runnable':
+                continue
+
+            device = devices.get(name)
+            if device is None:
+                candidate = getattr(self, name, None)
+                if isinstance(candidate, Parameterizable):
+                    device = candidate
+            if device is None:
+                self.log.warning(f"Device `{name}' from metadata file not found, skipping")
+                continue
+
+            excluded = set(device_excludes.get(name, ()))
+            excluded.update(_normalize_exclusions(getattr(device, 'exclude_from_restore', ())))
+            await self._apply_parameter_metadata(device, device_data, exclude=excluded)
+
+    async def restore_parameters(self, filename, *, exclude=None):
+        """Alias for :meth:`load_parameters`."""
+        await self.load_parameters(filename, exclude=exclude)
 
     async def _prepare_metadata_str(self) -> str:
         """Serialize runnable parameters and registered device metadata."""

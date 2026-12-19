@@ -11,7 +11,7 @@ from tango.server import attribute, command, AttrWriteType
 from concert.helpers import PerformanceTracker
 from concert.quantities import q
 from concert import writers
-from concert.storage import StorageError
+from concert.storage import StorageError, StorageFileExistsError
 from concert.storage import DirectoryWalker
 from concert.ext.tangoservers.base import TangoRemoteProcessing
 
@@ -229,18 +229,18 @@ class TangoRemoteWalker(TangoRemoteProcessing):
         dtype_in=(str,),
         doc_in="metadata for an experiment as a serialized dictionary"
     )
-    async def log_to_json(self, payload: [str]) -> None:
-        filename = payload[1]
-        payload = payload[0]
-        with open(
-                file=os.path.join(self._current, filename),
-                mode="w",
-                encoding="utf-8") as lgf:
-            lgf.write(payload)
+    async def log_to_json(self, payload: Tuple[str, str]) -> None:
+        payload_str, filename = payload[0], payload[1]
+        path = os.path.join(self._current, filename)
+        try:
+            with open(file=path, mode="x", encoding="utf-8") as lgf:
+                lgf.write(payload_str)
+        except FileExistsError as error:
+            raise StorageFileExistsError(f"Log file `{path}' already exists.") from error
         self.info_stream(
             "%s wrote experiment metadata to file %s - %s",
             self.__class__.__name__,
-            f"{os.path.join(self._current, 'experiment.json')}",
+            path,
             self.get_state()
         )
 
