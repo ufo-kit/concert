@@ -19,8 +19,17 @@ async def async_generate(iterable):
 
 
 def get_event_loop():
-    """Get asyncio's event loop."""
-    return asyncio.get_event_loop_policy().get_event_loop()
+    """Get asyncio's event loop, creating one if necessary."""
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    try:
+        return asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        return loop
 
 
 def run_in_loop(coroutine, error_msg_if_running=None):

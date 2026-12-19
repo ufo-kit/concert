@@ -89,7 +89,7 @@ class Acquisition(RunnableParameterizable):
         self._consumers = []
         self._workers = []
         # Don't bother with checking this for None later
-        if acquire and not asyncio.iscoroutinefunction(acquire):
+        if acquire and not inspect.iscoroutinefunction(acquire):
             raise TypeError('acquire must be a coroutine function')
         self.acquire = acquire
         await super().__ainit__(**kwargs)
